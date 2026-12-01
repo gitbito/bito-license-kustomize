@@ -28,7 +28,9 @@ The server's admin API listens on the pod's loopback address only. You use it wi
 3.  **The validator** (`kustomize/validate/validate.sh`) checks the rendered overlay on your workstation. It never contacts a cluster.
 4.  **The apply** (`scripts/kustomize-apply.sh`) runs in five stages, so the database and its schema exist before the server starts:
 
-    infra  →  pre  →  db  →  app  →  post
+```
+infra  →  pre  →  db  →  app  →  post
+```
 
 | Stage | What it applies |
 |----|----|
@@ -72,13 +74,19 @@ Each choice maps to one component, or one patch, in your overlay. Decide these b
 > [!TIP]
 > A typical EKS set-up: secrets in AWS Secrets Manager read with an IAM role (IRSA), the bundled MySQL on gp3, and your ingress-nginx controller in front. The overlay then lists `bundled-mysql`, `migrate-job`, `external-secrets`, `preflight`, `reloader` and `storage-eks`. [Complete overlay example](#complete-overlay-example) shows it.
 
-**Components that must not be combined**
+<details>
+
+<summary>Components that must not be combined</summary>
 
 - `bundled-mysql` and `external-db`: one database only. The bundled MySQL's own certificate fails the host check. The validator refuses the pair (check V9).
 - `external-secrets` and Secrets of the same names that you create yourself: one source per Secret. The apply script refuses both.
 - `nginx`, `nginx-tls`, `ingress`, `byo-ingress-community-nginx`, `byo-ingress-f5-nginx`: these ship in the package but are not supported in this release. Leave them out.
 
-**Placeholders used in this guide**
+</details>
+
+<details>
+
+<summary>Placeholders used in this guide</summary>
 
 Replace every placeholder, angle brackets included. The namespace in every example is `bito-license`, and commands run from the root of the Git repository that holds `deploy/`.
 
@@ -102,7 +110,6 @@ Replace every placeholder, angle brackets included. The namespace in every examp
 | `<ACCESS_KEY>` | The Bito access key of an install, whose hash is in `access-key-hashes` |
 | `<AI_ARCHITECT_NAMESPACE>` | The namespace of an AI Architect install made with its Kustomize package |
 | `<CRA_HOST>` | The host name of your Code Review Agent install |
-| `<CA_FILE>` | The PEM file of the private CA that issued the server's certificate |
 | `<CERTIFICATE_ARN>` | The ARN of the ACM certificate for `<YOUR_HOST>`, for an ALB |
 | `<VPC_CIDR>` | The CIDR of the subnets an AWS load balancer runs in |
 | `<DB_HOST>` | Your MySQL host name, as its TLS certificate names it (for Aurora, the cluster endpoint) |
@@ -112,6 +119,8 @@ Replace every placeholder, angle brackets included. The namespace in every examp
 | `<STORAGE_CLASS>` | A block storage class that is not the cluster's default |
 | `<PV_NAME>` | The PersistentVolume bound to the MySQL claim |
 
+</details>
+
 ## Before you begin
 
 Put these in place before the first apply. Each item comes from the component that needs it, so you only need the rows for the components you chose.
@@ -120,8 +129,8 @@ Put these in place before the first apply. Each item comes from the component th
 
 | You need | Where to get it | Used for |
 |----|----|----|
-| A Bito workspace on `alpha.bito.ai`, and its workspace ID | Sign in to `alpha.bito.ai`. Find the workspace ID at [https://alpha.bito.ai/home/advance-settings](https://alpha.bito.ai/home/advance-settings). | `LICENSE_SERVER_WORKSPACE_ID` and the activation code ([Create the overlay](#create-the-overlay)) |
-| A Bito access (API) key | Generate an API key for this workspace at [https://alpha.bito.ai/home/advanced](https://alpha.bito.ai/home/advanced). | Your installs send it with every request; the server keeps only its hash ([Provide secrets](#provide-secrets)) |
+| A Bito workspace on `alpha.bito.ai`, and its workspace ID | Sign in to `alpha.bito.ai`. Find the workspace ID at <https://alpha.bito.ai/home/advance-settings>. | `LICENSE_SERVER_WORKSPACE_ID` and the activation code ([Create the overlay](#create-the-overlay)) |
+| A Bito access (API) key | Generate an API key for this workspace at <https://alpha.bito.ai/home/advanced>. | Your installs send it with every request; the server keeps only its hash ([Provide secrets](#provide-secrets)) |
 
 ### Tools on your workstation
 
@@ -131,7 +140,7 @@ Put these in place before the first apply. Each item comes from the component th
 | `yq` v4 (Mike Farah) | The validator. Other programs named `yq` are refused. Tested with v4.49. |
 | `bash` | `scripts/kustomize-apply.sh` and `kustomize/validate/validate.sh` |
 | `openssl` | The bundled MySQL's passwords |
-| Docker | Hashing your Bito access key with the server's image, before the server runs |
+| Docker (optional) | Hashing your Bito access key with the server's image, before the server runs. `sha256sum` (or `shasum -a 256`) works too ([Hash your Bito access key](#hash-your-bito-access-key)) |
 | AWS CLI | The IAM role and the Secrets Manager secret |
 | `curl`, `tar` | Downloading and unpacking the package |
 
@@ -178,23 +187,34 @@ Bito publishes one package per release and node architecture on the [GitHub rele
 
 Bito tells you the version. Pick the file for your nodes' architecture; the `amd64` and `arm64` files of a release are identical apart from the name, and the images are multi-architecture.
 
-    kubectl get nodes -L kubernetes.io/arch
+```bash
+kubectl get nodes -L kubernetes.io/arch
+```
 
-    curl -fLO https://github.com/gitbito/bito-license-kustomize/releases/download/<VERSION>/bito-license-server-<VERSION>-<ARCH>.tar.gz
+```bash
+curl -fLO https://github.com/gitbito/bito-license-kustomize/releases/download/<VERSION>/bito-license-server-<VERSION>-<ARCH>.tar.gz
+```
 
 ### Unpack next to your overlay
 
 Keep the package unchanged in your Git repository, next to your overlay. An upgrade then adds one folder and changes one path.
 
-    mkdir -p deploy && tar -xzf bito-license-server-<VERSION>-<ARCH>.tar.gz -C deploy
+```bash
+mkdir -p deploy && tar -xzf bito-license-server-<VERSION>-<ARCH>.tar.gz -C deploy
+rm bito-license-server-<VERSION>-<ARCH>.tar.gz
+```
 
-    deploy/
-    ├── bito-license-server-<VERSION>-<ARCH>/   # the package, never edited
-    └── overlays/
-        └── prod/
-            └── kustomization.yaml               # your overlay (next step)
+```
+deploy/
+├── bito-license-server-<VERSION>-<ARCH>/   # the package, never edited
+└── overlays/
+    └── prod/
+        └── kustomization.yaml               # your overlay (next step)
+```
 
-**What is in the package**
+<details>
+
+<summary>What is in the package</summary>
 
 | Path | Contents |
 |----|----|
@@ -211,6 +231,8 @@ Keep the package unchanged in your Git repository, next to your overlay. An upgr
 
 Every object carries the labels `license-server.bito.ai/stage` (`infra`, `pre`, `db`, `app`, `post`) and `app.kubernetes.io/version`. Job names end in the release, for example `license-server-migrate-1-0-1`.
 
+</details>
+
 ## Create the overlay
 
 The overlay is the only file you edit. It points at the package, lists your components, holds two settings, and collects the patches from the following steps.
@@ -219,8 +241,10 @@ The overlay is the only file you edit. It points at the package, lists your comp
 
 Start from `bundled-db` for the bundled MySQL, or from `external-db` for your own MySQL:
 
-    mkdir -p deploy/overlays/prod
-    cp deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/examples/overlays/bundled-db/kustomization.yaml deploy/overlays/prod/
+```bash
+mkdir -p deploy/overlays/prod
+cp deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/examples/overlays/bundled-db/kustomization.yaml deploy/overlays/prod/
+```
 
 Then edit the copy:
 
@@ -234,12 +258,14 @@ The settings go under `literals:` of the `configMapGenerator` entry `license-ser
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    configMapGenerator:
-      - name: license-server-config
-        behavior: merge
-        literals:
-          - LICENSE_SERVER_ENV=production
-          - LICENSE_SERVER_WORKSPACE_ID=<WORKSPACE_ID>
+```yaml
+configMapGenerator:
+  - name: license-server-config
+    behavior: merge
+    literals:
+      - LICENSE_SERVER_ENV=production
+      - LICENSE_SERVER_WORKSPACE_ID=<WORKSPACE_ID>
+```
 
 | Key | Value |
 |----|----|
@@ -252,17 +278,19 @@ Keep this order and remove the lines you do not use.
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    resources:
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/base
+```yaml
+resources:
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/base
 
-    components:
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/bundled-mysql     # bundled database only; before storage-eks
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/migrate-job
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-db       # your MySQL with TLS only; after migrate-job
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-secrets
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/preflight
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/reloader
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/storage-eks       # bundled database only
+components:
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/bundled-mysql     # bundled database only; before storage-eks
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/migrate-job
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-db       # your MySQL with TLS only; after migrate-job
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-secrets
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/preflight
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/reloader
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/storage-eks       # bundled database only
+```
 
 > [!NOTE]
 > A component patches only what the base and the components listed before it contain. That is why `bundled-mysql` comes before `storage-eks`, and `migrate-job` before `external-db`.
@@ -287,14 +315,20 @@ The server reads two Kubernetes Secrets with fixed names, `license-server-db` an
 
 Your AI Architect installs send their Bito access key with every request. The server keeps only its SHA-256 hash, in `access-key-hashes`. Hash the key with the server's image, on any host with Docker. It asks for the key without echoing it, and prints only the hash:
 
-    docker run --rm -it docker.io/bitoai/license-server:<VERSION> hash-key
+```bash
+docker run --rm -it docker.io/bitoai/license-server:<VERSION> hash-key
+```
 
-    Bito access key (input hidden):
-    <ACCESS_KEY_HASH>
+```
+Bito access key (input hidden):
+<ACCESS_KEY_HASH>
+```
 
 Without Docker, hash the key with `sha256sum` (on macOS, `shasum -a 256`). Paste the key without a `Bearer ` prefix and press Enter. The key is not echoed, and `printf '%s'` adds no newline, so the hash is the one the server computes:
 
-    read -rs KEY && printf '%s' "$KEY" | sha256sum | cut -d' ' -f1; unset KEY
+```bash
+read -rs KEY && printf '%s' "$KEY" | sha256sum | cut -d' ' -f1; unset KEY
+```
 
 The hash is 64 lowercase hex characters. Several keys are allowed: separate their hashes with commas.
 
@@ -312,11 +346,7 @@ Each Secret comes from one source, never both. The apply script refuses a Secret
 
 ### Add it to your overlay
 
-**Secrets Manager with IRSA**
-
-**Secrets Manager with Pod Identity**
-
-**Create the Secrets yourself**
+#### Secrets Manager with IRSA
 
 > [!NOTE]
 > The AWS Secrets Manager setups need the External Secrets Operator, 0.16.0 or later, already installed in your cluster. It is a cluster prerequisite, not an AWS add-on, and this package does not install it. Install it first: [External Secrets Operator: Getting started](https://external-secrets.io/latest/introduction/getting-started/).
@@ -328,140 +358,167 @@ Component `external-secrets` reads one secret, `license-server/platform`, with a
 > [!TIP]
 > The secret's name is your choice. The package reads `license-server/platform`; if you name it otherwise, update the matching `remoteRef` keys in your overlay (the `replacements` block below), and name your secret in the role's permission policy.
 
-#### 1. Create the secret
+##### 1. Create the secret
 
-One JSON document with one property per key. Every mapped property must exist, even when its value is empty: a missing property fails the whole ExternalSecret. Write it outside Git. For the bundled MySQL, generate the two passwords, with your access-key hash:
+One JSON document with one property per key, written to a private temporary folder outside your Git repository (`$TMP`) and deleted once the secret exists. Every mapped property must exist, even when its value is empty: a missing property fails the whole ExternalSecret. Write it outside Git. For the bundled MySQL, generate the two passwords, with your access-key hash:
 
-    umask 077
-    printf '{"mysql-host":"license-server-mysql","mysql-port":"3306","mysql-database":"license_server","mysql-user":"license_server","mysql-password":"%s","mysql-root-password":"%s","access-key-hashes":"%s","license-key":""}\n' "$(openssl rand -base64 24)" "$(openssl rand -base64 24)" '<ACCESS_KEY_HASH>' > platform.json
+```bash
+umask 077
+TMP=$(mktemp -d)
+printf '{"mysql-host":"license-server-mysql","mysql-port":"3306","mysql-database":"license_server","mysql-user":"license_server","mysql-password":"%s","mysql-root-password":"%s","access-key-hashes":"%s","license-key":""}\n' "$(openssl rand -base64 24)" "$(openssl rand -base64 24)" '<ACCESS_KEY_HASH>' > "$TMP/platform.json"
+```
 
 You can use your own values instead: set `mysql-user` (not `root`), `mysql-password` and `mysql-root-password` to yours, in place of `license_server` and the two `$(openssl rand -base64 24)`. Keep `mysql-host` and `mysql-port` as shown, and use no `"` or `\` in a value.
 
 For your own MySQL, write your host, port, database, account and password instead, and the optional keys you map ([Set up the database](#set-up-the-database)). Then create the secret and delete the file:
 
-    aws secretsmanager create-secret --region <REGION> --name license-server/platform --secret-string file://platform.json
-    rm platform.json
+```bash
+aws secretsmanager create-secret --region <REGION> --name license-server/platform --secret-string "file://$TMP/platform.json"
+rm -rf "$TMP"
+```
 
 `license-key` stays empty until Bito sends the key ([Activate the license](#activate-the-license)). With the bundled MySQL, the passwords are read only on MySQL's first start; keep them in the secret unchanged.
 
-#### 2. Create the IAM role
+##### 2. Create the IAM role
 
 1.  Find the cluster's OIDC issuer. If the cluster has no IAM OIDC provider yet, create one for it.
 
-    aws eks describe-cluster --name <CLUSTER> --region <REGION> --query "cluster.identity.oidc.issuer" --output text
+```bash
+aws eks describe-cluster --name <CLUSTER> --region <REGION> --query "cluster.identity.oidc.issuer" --output text
+```
 
 2.  Create `<SECRETS_READER_ROLE>` with this trust policy. The subject names the namespace and the ServiceAccount `license-server-external-secrets` exactly.
 
 *File:* `trust-policy.json`
 
-    {
-      "Version": "2012-10-17",
-      "Statement": [{
-        "Effect": "Allow",
-        "Principal": { "Federated": "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/<OIDC_PROVIDER>" },
-        "Action": "sts:AssumeRoleWithWebIdentity",
-        "Condition": { "StringEquals": {
-          "<OIDC_PROVIDER>:sub": "system:serviceaccount:bito-license:license-server-external-secrets",
-          "<OIDC_PROVIDER>:aud": "sts.amazonaws.com"
-        } }
-      }]
-    }
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Principal": { "Federated": "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/<OIDC_PROVIDER>" },
+    "Action": "sts:AssumeRoleWithWebIdentity",
+    "Condition": { "StringEquals": {
+      "<OIDC_PROVIDER>:sub": "system:serviceaccount:bito-license:license-server-external-secrets",
+      "<OIDC_PROVIDER>:aud": "sts.amazonaws.com"
+    } }
+  }]
+}
+```
 
 3.  Attach this permission policy. If the secret uses a customer-managed KMS key, also allow `kms:Decrypt` on that key.
 
 *File:* `permission-policy.json`
 
-    {
-      "Version": "2012-10-17",
-      "Statement": [{
-        "Effect": "Allow",
-        "Action": "secretsmanager:GetSecretValue",
-        "Resource": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:license-server/platform-*"
-      }]
-    }
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": "secretsmanager:GetSecretValue",
+    "Resource": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:license-server/platform-*"
+  }]
+}
+```
 
 Only the operator needs a role. The license server's pods mount no ServiceAccount token and make no AWS calls.
 
-#### 3. Add to your overlay
+##### 3. Add to your overlay
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    components:
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-secrets
+```yaml
+components:
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-secrets
 
-    patches:
-      # The IAM role the operator assumes to read the secret
-      - target: {kind: ServiceAccount, name: license-server-external-secrets}
-        patch: |-
-          - op: replace
-            path: /metadata/annotations/eks.amazonaws.com~1role-arn
-            value: arn:aws:iam::<ACCOUNT_ID>:role/<SECRETS_READER_ROLE>
-      # The Region of the secret
-      - target: {group: external-secrets.io, kind: SecretStore, name: license-server-secrets-store}
-        patch: |-
-          - op: replace
-            path: /spec/provider/aws/region
-            value: <REGION>
+patches:
+  # The IAM role the operator assumes to read the secret
+  - target: {kind: ServiceAccount, name: license-server-external-secrets}
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/eks.amazonaws.com~1role-arn
+        value: arn:aws:iam::<ACCOUNT_ID>:role/<SECRETS_READER_ROLE>
+  # The Region of the secret
+  - target: {group: external-secrets.io, kind: SecretStore, name: license-server-secrets-store}
+    patch: |-
+      - op: replace
+        path: /spec/provider/aws/region
+        value: <REGION>
+```
 
-#### With the bundled MySQL, also add
+##### With the bundled MySQL, also add
 
 Only when `bundled-mysql` is in `components:`. It maps the root password, which the component does not map by default. Without it MySQL stays in `CreateContainerConfigError`.
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    patches:
-      - target: {group: external-secrets.io, kind: ExternalSecret, name: license-server-db}
-        patch: |-
-          - op: add
-            path: /spec/data/-
-            value:
-              secretKey: mysql-root-password
-              remoteRef:
-                key: license-server/platform
-                property: mysql-root-password
+```yaml
+patches:
+  - target: {group: external-secrets.io, kind: ExternalSecret, name: license-server-db}
+    patch: |-
+      - op: add
+        path: /spec/data/-
+        value:
+          secretKey: mysql-root-password
+          remoteRef:
+            key: license-server/platform
+            property: mysql-root-password
+```
 
 For your own MySQL, map the optional keys you use the same way ([Set up the database](#set-up-the-database)).
 
-#### Check the build
+##### Check the build
 
-    kubectl kustomize deploy/overlays/prod | grep -n 'CHANGE_ME'
+```bash
+kubectl kustomize deploy/overlays/prod | grep -n 'CHANGE_ME'
+```
 
 No output means the role and the Region are set (with the workspace and the ingress namespace of the other steps).
 
-A secret with another name, or referenced by ARN
+<details>
+
+<summary>A secret with another name, or referenced by ARN</summary>
 
 Every entry of the two ExternalSecrets reads `license-server/platform`. To read `<SECRET_REF>` instead, add this to your overlay. The `replacements` block writes it into `remoteRef.key` of every entry, including the ones your own patches add.
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    configMapGenerator:
-      - name: license-server-secret-ref
-        literals:
-          - key=<SECRET_REF>
-        options:
-          disableNameSuffixHash: true
-          annotations:
-            config.kubernetes.io/local-config: "true"  # build only, never applied
+```yaml
+configMapGenerator:
+  - name: license-server-secret-ref
+    literals:
+      - key=<SECRET_REF>
+    options:
+      disableNameSuffixHash: true
+      annotations:
+        config.kubernetes.io/local-config: "true"  # build only, never applied
 
-    replacements:
-      - source:
-          kind: ConfigMap
-          name: license-server-secret-ref
-          fieldPath: data.key
-        targets:
-          - select:
-              group: external-secrets.io
-              kind: ExternalSecret
-            fieldPaths:
-              - spec.data.*.remoteRef.key
+replacements:
+  - source:
+      kind: ConfigMap
+      name: license-server-secret-ref
+      fieldPath: data.key
+    targets:
+      - select:
+          group: external-secrets.io
+          kind: ExternalSecret
+        fieldPaths:
+          - spec.data.*.remoteRef.key
+```
 
 Add the generator entry to your existing `configMapGenerator:` list, next to `license-server-config`; a second `configMapGenerator:` key replaces the first. Then check that no entry still reads the default name, and give the role's permission policy your secret's ARN:
 
-    kubectl kustomize deploy/overlays/prod | grep -c 'key: license-server/platform'
+```bash
+kubectl kustomize deploy/overlays/prod | grep -c 'key: license-server/platform'
+```
 
 It prints `0`.
 
-**If the SecretStore is not ready**
+</details>
+
+<details>
+
+<summary>If the SecretStore is not ready</summary>
 
 Without the role, its trust policy or a network path to AWS, the SecretStore never becomes ready, neither Secret is created, and the apply script stops at the wait after stage `infra`. Check:
 
@@ -469,69 +526,88 @@ Without the role, its trust policy or a network path to AWS, the SecretStore nev
 - The subject in the trust policy names namespace `bito-license` and ServiceAccount `license-server-external-secrets` exactly.
 - The SecretStore's Region is the secret's Region.
 
-    kubectl -n bito-license describe secretstore license-server-secrets-store
-    kubectl -n bito-license describe externalsecret license-server-db
+```bash
+kubectl -n bito-license describe secretstore license-server-secrets-store
+kubectl -n bito-license describe externalsecret license-server-db
+```
+
+</details>
+
+**OR**
+
+#### Secrets Manager with Pod Identity
 
 Component `external-secrets`, without the per-store sign-in. The operator signs in with its own pod's credentials: an EKS Pod Identity association on the operator's own ServiceAccount.
 
 **You need:** the secret's Region, and a role associated with the operator's ServiceAccount that may read the secret.
 
-#### 1. Create the secret and the role
+##### 1. Create the secret and the role
 
-Create the secret as in the IRSA tab, and associate an IAM role that may read it with the operator's ServiceAccount, in the operator's namespace, with the EKS Pod Identity Agent installed.
+Create the secret as in the IRSA section, and associate an IAM role that may read it with the operator's ServiceAccount, in the operator's namespace, with the EKS Pod Identity Agent installed.
 
-#### 2. Add to your overlay
+##### 2. Add to your overlay
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    components:
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-secrets
+```yaml
+components:
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-secrets
 
-    patches:
-      # The operator signs in with its own credentials
-      - target: {group: external-secrets.io, kind: SecretStore, name: license-server-secrets-store}
-        patch: |-
-          - op: remove
-            path: /spec/provider/aws/auth
-          - op: replace
-            path: /spec/provider/aws/region
-            value: <REGION>
-      # The ServiceAccount's role is unused
-      - target: {kind: ServiceAccount, name: license-server-external-secrets}
-        patch: |-
-          - op: remove
-            path: /metadata/annotations/eks.amazonaws.com~1role-arn
+patches:
+  # The operator signs in with its own credentials
+  - target: {group: external-secrets.io, kind: SecretStore, name: license-server-secrets-store}
+    patch: |-
+      - op: remove
+        path: /spec/provider/aws/auth
+      - op: replace
+        path: /spec/provider/aws/region
+        value: <REGION>
+  # The ServiceAccount's role is unused
+  - target: {kind: ServiceAccount, name: license-server-external-secrets}
+    patch: |-
+      - op: remove
+        path: /metadata/annotations/eks.amazonaws.com~1role-arn
+```
 
-With the bundled MySQL, also add the `mysql-root-password` patch of the IRSA tab.
+With the bundled MySQL, also add the `mysql-root-password` patch of the IRSA section.
 
 > [!IMPORTANT]
 > The operator's own credentials then serve every SecretStore without an `auth` block in the cluster, not only this namespace's. Limit the role's permission policy to this secret.
 
-#### Check the build
+##### Check the build
 
-    kubectl kustomize deploy/overlays/prod | grep -nE 'CHANGE_ME|serviceAccountRef'
+```bash
+kubectl kustomize deploy/overlays/prod | grep -nE 'CHANGE_ME|serviceAccountRef'
+```
 
 No output means the Region is set and the store has no per-store sign-in.
 
+**OR**
+
+#### Create the Secrets yourself
+
 No component. You create both Secrets in the namespace with `kubectl` or your own tooling, before the first apply.
 
-#### Add to your overlay
+##### Add to your overlay
 
 Nothing. Leave `external-secrets` out of `components:`.
 
 > [!IMPORTANT]
 > Do not put a Secret, or a `secretGenerator`, into the overlay. The validator fails any Secret object that carries data (check V6), and the apply script refuses it.
 
-#### Before the first apply
+##### Before the first apply
 
 Create the namespace first ([Deploy](#deploy)). Write two env files outside Git and outside the package folder, create the Secrets from them, and delete the files. For the bundled MySQL, generate the two passwords:
 
-    umask 077
-    printf 'mysql-host=license-server-mysql\nmysql-port=3306\nmysql-database=license_server\nmysql-user=license_server\nmysql-password=%s\nmysql-root-password=%s\n' "$(openssl rand -base64 24)" "$(openssl rand -base64 24)" > db.env
-    printf 'access-key-hashes=%s\nlicense-key=\n' '<ACCESS_KEY_HASH>' > license.env
-    kubectl -n bito-license create secret generic license-server-db --from-env-file=db.env
-    kubectl -n bito-license create secret generic license-server-license --from-env-file=license.env
-    rm db.env license.env
+```bash
+umask 077
+TMP=$(mktemp -d)
+printf 'mysql-host=license-server-mysql\nmysql-port=3306\nmysql-database=license_server\nmysql-user=license_server\nmysql-password=%s\nmysql-root-password=%s\n' "$(openssl rand -base64 24)" "$(openssl rand -base64 24)" > "$TMP/db.env"
+printf 'access-key-hashes=%s\nlicense-key=\n' '<ACCESS_KEY_HASH>' > "$TMP/license.env"
+kubectl -n bito-license create secret generic license-server-db --from-env-file="$TMP/db.env"
+kubectl -n bito-license create secret generic license-server-license --from-env-file="$TMP/license.env"
+rm -rf "$TMP"
+```
 
 You can use your own values instead: set `mysql-user` (not `root`), `mysql-password` and `mysql-root-password` to yours, in place of `license_server` and the two `$(openssl rand -base64 24)`, each on one line. For your own MySQL, write `db.env` with your values instead ([Set up the database](#set-up-the-database)).
 
@@ -540,27 +616,67 @@ You can use your own values instead: set `mysql-user` (not `root`), `mysql-passw
 
 ### Reference
 
-**Secret keys**
+<details>
 
-| Secret | Key | Value |
-|----|----|----|
-| `license-server-db` | `mysql-host`, `mysql-port` | Database host and port. Bundled MySQL: `license-server-mysql`, `3306`. |
-|  | `mysql-database` | The database, for example `license_server`. |
-|  | `mysql-user`, `mysql-password` | The application account. |
-|  | `mysql-root-password` | Only with the bundled MySQL. |
-|  | `mysql-tls`, `mysql-migrate-user`, `mysql-migrate-password` | Optional. `mysql-tls` is `false`, `true`, `skip-verify` or `preferred`; `true` with `external-db`. The migration account is used by the migrate Job. |
-| `license-server-license` | `access-key-hashes` | The SHA-256 of each Bito access key your installs send, comma-separated, as `license-server hash-key` prints it. The server reads it as `LICENSE_SERVER_ACCESS_KEY_HASHES`. |
-|  | `license-key` | Empty until Bito sends the license key. The server reads it as `LICENSE_SERVER_LICENSE_KEY`. |
+<summary>Secret keys</summary>
+
+<table>
+<thead>
+<tr>
+<th>Secret</th>
+<th>Key</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td rowspan="5"><code>license-server-db</code></td>
+<td><code>mysql-host</code>, <code>mysql-port</code></td>
+<td>Database host and port. Bundled MySQL: <code>license-server-mysql</code>, <code>3306</code>.</td>
+</tr>
+<tr>
+<td><code>mysql-database</code></td>
+<td>The database, for example <code>license_server</code>.</td>
+</tr>
+<tr>
+<td><code>mysql-user</code>, <code>mysql-password</code></td>
+<td>The application account.</td>
+</tr>
+<tr>
+<td><code>mysql-root-password</code></td>
+<td>Only with the bundled MySQL.</td>
+</tr>
+<tr>
+<td><code>mysql-tls</code>, <code>mysql-migrate-user</code>, <code>mysql-migrate-password</code></td>
+<td>Optional. <code>mysql-tls</code> is <code>false</code>, <code>true</code>, <code>skip-verify</code> or <code>preferred</code>; <code>true</code> with <code>external-db</code>. The migration account is used by the migrate Job.</td>
+</tr>
+<tr>
+<td rowspan="2"><code>license-server-license</code></td>
+<td><code>access-key-hashes</code></td>
+<td>The SHA-256 of each Bito access key your installs send, comma-separated, as <code>license-server hash-key</code> prints it. The server reads it as <code>LICENSE_SERVER_ACCESS_KEY_HASHES</code>.</td>
+</tr>
+<tr>
+<td><code>license-key</code></td>
+<td>Empty until Bito sends the license key. The server reads it as <code>LICENSE_SERVER_LICENSE_KEY</code>.</td>
+</tr>
+</tbody>
+</table>
 
 No value may hold a line break; a trailing newline counts. The preflight refuses it (check P2).
 
-**Role ARN and secret ARN**
+</details>
+
+<details>
+
+<summary>Role ARN and secret ARN</summary>
 
 |  | Role ARN | Secret ARN |
 |----|----|----|
 | Identifies | **Who** reads the secret: the IAM role the operator assumes | **What** is read: the Secrets Manager secret |
 | Example | `arn:aws:iam::<ACCOUNT_ID>:role/<SECRETS_READER_ROLE>` | `arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:license-server/platform-AbC123` |
 | Set in | The annotation `eks.amazonaws.com/role-arn` of ServiceAccount `license-server-external-secrets` | `remoteRef.key` of the two ExternalSecrets; by name, unless you use the `replacements` block |
+
+</details>
 
 ## Set up the database
 
@@ -582,137 +698,177 @@ The database holds the server's identity and its installs. Use the bundled MySQL
 
 ### Add it to your overlay
 
-**Bundled MySQL**
-
-**Your MySQL with TLS**
-
-**Your MySQL without TLS**
+#### Bundled MySQL
 
 Component `bundled-mysql` runs MySQL 8.4 in the namespace as `license-server-mysql` on port 3306, with a 5Gi `ReadWriteOnce` claim and a 256 MiB buffer pool. MySQL creates the database and the account on the first start of an empty volume.
 
 **You need:** a storage class for the claim: `gp3` through `storage-eks` ([Configure storage](#configure-storage)), or the cluster's default.
 
-#### Add to your overlay
+##### Add to your overlay
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    components:
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/bundled-mysql   # before storage-eks
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/migrate-job
+```yaml
+components:
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/bundled-mysql   # before storage-eks
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/migrate-job
+```
 
 In `license-server-db`: `mysql-host` is `license-server-mysql`, `mysql-port` is `3306`, and `mysql-root-password` is set. With AWS Secrets Manager, add the `mysql-root-password` patch ([Provide secrets](#provide-secrets)). The migrate Job signs in as `mysql-user`, which owns its database.
 
-**Do not combine with**
+<details>
+
+<summary>Do not combine with</summary>
 
 `external-db`. The validator refuses the combination (check V9).
+
+</details>
+
+**OR**
+
+#### Your MySQL with TLS
 
 Component `external-db` makes the server and the migrate Job trust only your CA bundle, and check that the database's certificate is issued for `mysql-host`. TLS 1.2 or newer is required.
 
 **You need:** the database's CA bundle, and its host name as the certificate names it, `<DB_HOST>`. An IP address or another alias fails the check.
 
-#### Add to your overlay
+##### Add to your overlay
 
 Save the bundle beside your `kustomization.yaml`. For Amazon RDS and Aurora, take your Region's bundle:
 
-    curl -fsSL -o deploy/overlays/prod/db-ca.pem https://truststore.pki.rds.amazonaws.com/<REGION>/<REGION>-bundle.pem
+```bash
+curl -fsSL -o deploy/overlays/prod/db-ca.pem https://truststore.pki.rds.amazonaws.com/<REGION>/<REGION>-bundle.pem
+```
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    components:
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/migrate-job
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-db   # after migrate-job
+```yaml
+components:
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/migrate-job
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-db   # after migrate-job
 
-    configMapGenerator:
-      # Your CA bundle; keep the stage label and no name hash
-      - name: license-server-db-ca
-        files:
-          - ca.pem=db-ca.pem
-        options:
-          disableNameSuffixHash: true
-          labels:
-            license-server.bito.ai/stage: infra
+configMapGenerator:
+  # Your CA bundle; keep the stage label and no name hash
+  - name: license-server-db-ca
+    files:
+      - ca.pem=db-ca.pem
+    options:
+      disableNameSuffixHash: true
+      labels:
+        license-server.bito.ai/stage: infra
+```
 
 Add the entry to your `configMapGenerator:` list, next to `license-server-config`. In `license-server-db`, set `mysql-host` to `<DB_HOST>` and `mysql-tls` to `true`. With AWS Secrets Manager, map the optional keys you use:
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    patches:
-      - target: {group: external-secrets.io, kind: ExternalSecret, name: license-server-db}
-        patch: |-
-          - op: add
-            path: /spec/data/-
-            value:
-              secretKey: mysql-tls
-              remoteRef:
-                key: license-server/platform
-                property: mysql-tls
-          - op: add
-            path: /spec/data/-
-            value:
-              secretKey: mysql-migrate-user
-              remoteRef:
-                key: license-server/platform
-                property: mysql-migrate-user
-          - op: add
-            path: /spec/data/-
-            value:
-              secretKey: mysql-migrate-password
-              remoteRef:
-                key: license-server/platform
-                property: mysql-migrate-password
+```yaml
+patches:
+  - target: {group: external-secrets.io, kind: ExternalSecret, name: license-server-db}
+    patch: |-
+      - op: add
+        path: /spec/data/-
+        value:
+          secretKey: mysql-tls
+          remoteRef:
+            key: license-server/platform
+            property: mysql-tls
+      - op: add
+        path: /spec/data/-
+        value:
+          secretKey: mysql-migrate-user
+          remoteRef:
+            key: license-server/platform
+            property: mysql-migrate-user
+      - op: add
+        path: /spec/data/-
+        value:
+          secretKey: mysql-migrate-password
+          remoteRef:
+            key: license-server/platform
+            property: mysql-migrate-password
+```
 
 Keep only the entries you use. Each mapped property must exist in the secret.
 
-#### Check the build
+##### Check the build
 
-    kubectl kustomize deploy/overlays/prod | grep -c 'value: /etc/license-server/db-ca/ca.pem'
+```bash
+kubectl kustomize deploy/overlays/prod | grep -c 'value: /etc/license-server/db-ca/ca.pem'
+```
 
 It prints `2`: `DB_CA_FILE` is set on the server and on the migrate Job.
 
-**Prepare the database**
+<details>
+
+<summary>Prepare the database</summary>
 
 `kustomize/docs/database-grants.sql` creates the database `license_server`, the application account (`SELECT`, `INSERT`, `UPDATE`, `DELETE`) and the migration account (the same, plus `CREATE`, `ALTER`, `INDEX`). Copy it outside Git, replace each `<placeholder>` as its comments say, run it once as an administrator, and delete the copy (it holds passwords):
 
-    cp deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/docs/database-grants.sql my-grants.sql
-    mysql -h <DB_HOST> -u admin -p < my-grants.sql
-    rm my-grants.sql
+```bash
+cp deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/docs/database-grants.sql my-grants.sql
+mysql -h <DB_HOST> -u admin -p < my-grants.sql
+rm my-grants.sql
+```
 
 Without a migration account (`mysql-migrate-user` empty), the application account migrates the schema and needs `CREATE`, `ALTER` and `INDEX` too. Aurora's `require_secure_transport` may stay on.
 
-**Rotate the CA bundle**
+</details>
+
+<details>
+
+<summary>Rotate the CA bundle</summary>
 
 Replace `db-ca.pem`, apply stage `infra`, and restart the server. The migrate Job reads the new bundle at the next release.
 
-    kubectl -n bito-license apply -k deploy/overlays/prod -l license-server.bito.ai/stage=infra
-    kubectl -n bito-license rollout restart deployment/license-server
+```bash
+kubectl -n bito-license apply -k deploy/overlays/prod -l license-server.bito.ai/stage=infra
+kubectl -n bito-license rollout restart deployment/license-server
+```
 
-**Do not combine with**
+</details>
+
+<details>
+
+<summary>Do not combine with</summary>
 
 `bundled-mysql`. The validator refuses the combination (check V9).
 
+</details>
+
+**OR**
+
+#### Your MySQL without TLS
+
 No database component. The server connects to your MySQL as `license-server-db` says.
 
-**You need:** the database and accounts of `kustomize/docs/database-grants.sql` (see the TLS tab), and a network path from the pods to the database.
+**You need:** the database and accounts of `kustomize/docs/database-grants.sql` (see the TLS section), and a network path from the pods to the database.
 
-#### Add to your overlay
+##### Add to your overlay
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    components:
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/migrate-job
+```yaml
+components:
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/migrate-job
+```
 
-In `license-server-db`, set your host, port, database, account and password. `mysql-tls` may be `false`, `skip-verify` or `preferred`; with AWS Secrets Manager, map it and the migration account as the TLS tab shows.
+In `license-server-db`, set your host, port, database, account and password. `mysql-tls` may be `false`, `skip-verify` or `preferred`; with AWS Secrets Manager, map it and the migration account as the TLS section shows.
 
 > [!IMPORTANT]
 > The access-key hashes are not in the database, but the server's identity and its installs are. For a database outside the cluster, prefer the TLS setup.
 
 ### Reference
 
-**How the schema is created**
+<details>
+
+<summary>How the schema is created</summary>
 
 With `migrate-job`, the Job `license-server-migrate-<release>` runs `license-server migrate` in stage `db`, as the migration account when one is set. The component sets `DB_MIGRATE_ON_START=false`, so the server only checks that the schema is current and refuses to start while it is behind. Each release runs its own Job once.
 
 Without `migrate-job`, the server migrates at start as the application account, which then needs `CREATE`, `ALTER` and `INDEX`.
+
+</details>
 
 ## Configure storage
 
@@ -730,68 +886,86 @@ Only the bundled MySQL needs storage: one 5Gi `ReadWriteOnce` claim on block sto
 
 ### Add it to your overlay
 
-**gp3**
-
-**Default storage class**
+#### gp3
 
 Component `storage-eks` sets `storageClassName: gp3` and `ReadWriteOnce` on the claim `license-server-mysql`.
 
 **You need:** the EBS CSI driver (`ebs.csi.aws.com`) and a storage class named `gp3` in the cluster.
 
-#### Add to your overlay
+##### Add to your overlay
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    components:
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/storage-eks   # after bundled-mysql
+```yaml
+components:
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/storage-eks   # after bundled-mysql
+```
 
 List `storage-eks` after `bundled-mysql`; listed before, the claim keeps no class and the cluster's default is used.
 
-#### Check the build
+##### Check the build
 
-    kubectl kustomize deploy/overlays/prod | grep -n 'storageClassName'
+```bash
+kubectl kustomize deploy/overlays/prod | grep -n 'storageClassName'
+```
 
 It prints `storageClassName: gp3`.
 
-**Create the storage class**
+<details>
+
+<summary>Create the storage class</summary>
 
 The package does not create it. Check first, then apply once per cluster if it is missing:
 
-    kubectl get storageclass
+```bash
+kubectl get storageclass
+```
 
 *File:* `storageclass-gp3.yaml`
 
-    apiVersion: storage.k8s.io/v1
-    kind: StorageClass
-    metadata:
-      name: gp3
-    provisioner: ebs.csi.aws.com
-    parameters:
-      type: gp3
-      encrypted: "true"
-    volumeBindingMode: WaitForFirstConsumer
-    allowVolumeExpansion: true
+```yaml
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3
+provisioner: ebs.csi.aws.com
+parameters:
+  type: gp3
+  encrypted: "true"
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+```
 
-    kubectl apply -f storageclass-gp3.yaml
+```bash
+kubectl apply -f storageclass-gp3.yaml
+```
 
 `WaitForFirstConsumer` creates the EBS volume in the zone where the MySQL pod is scheduled. The class sets no `reclaimPolicy`, so `Delete` applies: deleting the claim deletes its EBS volume and the data on it. Add `reclaimPolicy: Retain` to keep the volume. `allowVolumeExpansion: true` lets the claim grow later.
+
+</details>
+
+**OR**
+
+#### Default storage class
 
 No component. The claim names no class, so the cluster's default class applies.
 
 **You need:** one storage class marked `(default)` in `kubectl get storageclass`, giving `ReadWriteOnce` block storage, for example an EBS `gp3` class. Never NFS for MySQL data.
 
-#### Add to your overlay
+##### Add to your overlay
 
 Nothing. To use another class that is not the default, name it on the claim:
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    patches:
-      - target: {kind: PersistentVolumeClaim, name: license-server-mysql}
-        patch: |-
-          - op: add
-            path: /spec/storageClassName
-            value: <STORAGE_CLASS>
+```yaml
+patches:
+  - target: {kind: PersistentVolumeClaim, name: license-server-mysql}
+    patch: |-
+      - op: add
+        path: /spec/storageClassName
+        value: <STORAGE_CLASS>
+```
 
 On a cluster with no default class, the claim stays `Pending`, and the apply script stops at the MySQL rollout wait after stage `infra`.
 
@@ -812,163 +986,191 @@ Route these paths, or the whole host, to Service `license-server`, port 8405, in
 
 ### Add it to your overlay
 
-**Your own Ingress**
-
-**Installs in the same cluster**
+#### Your own Ingress
 
 The package creates no Ingress, so you write your own. It holds what your controller needs: the ingress class, the controller's annotations, the host (with a DNS record for it), and the TLS Secret or certificate.
 
 **You need:** your host name, `<YOUR_HOST>`, and a certificate for it: a TLS Secret, `<TLS_SECRET>`, for an ingress controller, or an ACM certificate, `<CERTIFICATE_ARN>`, for an ALB.
 
-#### 1. Write the Ingress
+##### 1. Write the Ingress
 
 **ingress-nginx.** TLS ends at the controller, with the Secret `<TLS_SECRET>` in namespace `bito-license`.
 
 *File:* `deploy/overlays/prod/ingress-license-server.yaml`
 
-    apiVersion: networking.k8s.io/v1
-    kind: Ingress
-    metadata:
-      name: license-server
-    spec:
-      ingressClassName: nginx
-      tls:
-        - hosts:
-            - <YOUR_HOST>
-          secretName: <TLS_SECRET>
-      rules:
-        - host: <YOUR_HOST>
-          http:
-            paths:
-              - path: /
-                pathType: Prefix
-                backend:
-                  service:
-                    name: license-server
-                    port:
-                      number: 8405
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: license-server
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - <YOUR_HOST>
+      secretName: <TLS_SECRET>
+  rules:
+    - host: <YOUR_HOST>
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: license-server
+                port:
+                  number: 8405
+```
 
 **AWS Load Balancer Controller.** The controller creates an ALB for this Ingress. TLS ends at the ALB, with your ACM certificate. With `target-type: ip` the ALB sends traffic straight to the pod, and it checks the pod's `/health`.
 
 *File:* `deploy/overlays/prod/ingress-license-server.yaml`
 
-    apiVersion: networking.k8s.io/v1
-    kind: Ingress
-    metadata:
-      name: license-server
-      annotations:
-        alb.ingress.kubernetes.io/scheme: internal
-        alb.ingress.kubernetes.io/target-type: ip
-        alb.ingress.kubernetes.io/certificate-arn: <CERTIFICATE_ARN>
-        alb.ingress.kubernetes.io/healthcheck-path: /health
-    spec:
-      ingressClassName: alb
-      rules:
-        - host: <YOUR_HOST>
-          http:
-            paths:
-              - path: /
-                pathType: Prefix
-                backend:
-                  service:
-                    name: license-server
-                    port:
-                      number: 8405
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: license-server
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internal
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/certificate-arn: <CERTIFICATE_ARN>
+    alb.ingress.kubernetes.io/healthcheck-path: /health
+spec:
+  ingressClassName: alb
+  rules:
+    - host: <YOUR_HOST>
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: license-server
+                port:
+                  number: 8405
+```
 
 With a certificate ARN the ALB listens on HTTPS 443. Once the controller has created the ALB, `kubectl -n bito-license get ingress license-server` shows its address; point the DNS record for `<YOUR_HOST>` at it.
 
-#### 2. Add it to your overlay
+##### 2. Add it to your overlay
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    resources:
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/base
-      - ingress-license-server.yaml
+```yaml
+resources:
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/base
+  - ingress-license-server.yaml
+```
 
 An object you add without the label `license-server.bito.ai/stage` is yours: the validator does not judge it, and the apply script applies it with the last, whole-overlay apply. Do not give it the package's labels.
 
-#### 3. Let your ingress through the NetworkPolicy
+##### 3. Let your ingress through the NetworkPolicy
 
 The NetworkPolicy admits the pods of your controller's namespace. The example ships it as `CHANGE_ME`, which the validator and the apply script refuse.
 
 **You need:** your controller's namespace, `<INGRESS_NAMESPACE>`, and optionally its pods' labels.
 
-    kubectl get pods -A --show-labels | grep -i ingress
+```bash
+kubectl get pods -A --show-labels | grep -i ingress
+```
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    patches:
-      # The one setting for your ingress: the namespace of your ingress controller
-      - target: {kind: NetworkPolicy, name: license-server}
-        patch: |-
-          - op: replace
-            path: /spec/ingress/0/from
-            value:
-              - namespaceSelector:
-                  matchLabels:
-                    kubernetes.io/metadata.name: <INGRESS_NAMESPACE>
+```yaml
+patches:
+  # The one setting for your ingress: the namespace of your ingress controller
+  - target: {kind: NetworkPolicy, name: license-server}
+    patch: |-
+      - op: replace
+        path: /spec/ingress/0/from
+        value:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: <INGRESS_NAMESPACE>
+```
 
 To admit only the controller's pods in that namespace, add their labels in the same entry:
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-              - namespaceSelector:
-                  matchLabels:
-                    kubernetes.io/metadata.name: <INGRESS_NAMESPACE>
-                podSelector:
-                  matchLabels:
-                    app.kubernetes.io/name: ingress-nginx
+```yaml
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: <INGRESS_NAMESPACE>
+            podSelector:
+              matchLabels:
+                app.kubernetes.io/name: ingress-nginx
+```
 
-Optional: only for an ALB or NLB with target-type ip
+<details>
+
+<summary>Optional: only for an ALB or NLB with target-type ip</summary>
 
 A load balancer with `target-type: ip` reaches the pod from its own addresses in your VPC subnets, not from an ingress controller's pods, so a namespace admits none of it. Admit the subnets with an `ipBlock` instead, with the CIDR of the subnets the load balancer runs in, `<VPC_CIDR>`:
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    patches:
-      - target: {kind: NetworkPolicy, name: license-server}
-        patch: |-
-          - op: replace
-            path: /spec/ingress/0/from
-            value:
-              - ipBlock:
-                  cidr: <VPC_CIDR>
+```yaml
+patches:
+  - target: {kind: NetworkPolicy, name: license-server}
+    patch: |-
+      - op: replace
+        path: /spec/ingress/0/from
+        value:
+          - ipBlock:
+              cidr: <VPC_CIDR>
+```
 
 The patch replaces the whole list: to admit an ingress controller as well, keep its `namespaceSelector` entry beside the `ipBlock`. With an NLB that keeps the client's IP address, the traffic comes from your installs' addresses: admit their CIDR instead.
 
-#### Check the build
+</details>
 
-    kubectl kustomize deploy/overlays/prod | grep -nE 'kubernetes.io/metadata.name|cidr:'
+##### Check the build
+
+```bash
+kubectl kustomize deploy/overlays/prod | grep -nE 'kubernetes.io/metadata.name|cidr:'
+```
 
 It shows your controller's namespace or your CIDR, not `CHANGE_ME`.
 
-**Controller, DNS and certificate**
+<details>
+
+<summary>Controller, DNS and certificate</summary>
 
 1.  Your ingress controller and its IngressClass, or the AWS Load Balancer Controller.
 2.  A DNS record for `<YOUR_HOST>` that points at the controller's load balancer, or at the ALB.
 3.  The TLS Secret `<TLS_SECRET>` in namespace `bito-license`, with a certificate for your host (for example from cert-manager), or, for an ALB, the ACM certificate `<CERTIFICATE_ARN>`. The package creates neither.
 
+</details>
+
 > [!NOTE]
 > A proxy outside the cluster cannot reach the Service. Route it through an ingress controller or a load balancer in the cluster.
+
+**OR**
+
+#### Installs in the same cluster
 
 The NetworkPolicy admits the namespace of each install that calls the server, AI Architect or Code Review Agent, and the install calls the Service by its cluster name. Nothing leaves the cluster, and no ingress, DNS record or certificate is involved.
 
 **You need:** the namespace of each install that calls the server, `<INSTALL_NAMESPACE>`.
 
-#### Add to your overlay
+##### Add to your overlay
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    patches:
-      - target: {kind: NetworkPolicy, name: license-server}
-        patch: |-
-          - op: replace
-            path: /spec/ingress/0/from
-            value:
-              # one entry per namespace of an install that calls the server
-              - namespaceSelector:
-                  matchLabels:
-                    kubernetes.io/metadata.name: <INSTALL_NAMESPACE>
+```yaml
+patches:
+  - target: {kind: NetworkPolicy, name: license-server}
+    patch: |-
+      - op: replace
+        path: /spec/ingress/0/from
+        value:
+          # one entry per namespace of an install that calls the server
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: <INSTALL_NAMESPACE>
+```
 
 The server's URL for those installs is `http://license-server.bito-license.svc.cluster.local:8405`. Add one `namespaceSelector` entry per namespace, and keep your ingress controller's entry if other installs come through it.
 
@@ -976,13 +1178,17 @@ The server's URL for those installs is `http://license-server.bito-license.svc.c
 
 After the deploy, through your ingress: `/health` answers 200, an admin path answers 404, and a fetch without the access key answers 401.
 
-    curl -s -o /dev/null -w '%{http_code}\n' https://<YOUR_HOST>/health
-    curl -s -o /dev/null -w '%{http_code}\n' https://<YOUR_HOST>/v1/activation-code
-    curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<YOUR_HOST>/v1/licenses:fetch
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://<YOUR_HOST>/health
+curl -s -o /dev/null -w '%{http_code}\n' https://<YOUR_HOST>/v1/activation-code
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<YOUR_HOST>/v1/licenses:fetch
+```
 
-    200
-    404
-    401
+```
+200
+404
+401
+```
 
 A timeout means the NetworkPolicy does not admit your ingress ([Troubleshooting](#troubleshooting)).
 
@@ -994,11 +1200,15 @@ Check the rendered overlay on your workstation before anything reaches the clust
 
 The validator finds the package's `CHANGE_ME` values, but not the placeholders of this guide. Search the build:
 
-    kubectl kustomize deploy/overlays/prod | grep -nE '<[A-Z_]+>|CHANGE_ME'
+```bash
+kubectl kustomize deploy/overlays/prod | grep -nE '<[A-Z_]+>|CHANGE_ME'
+```
 
 No output means no placeholder is left.
 
-**Values that ship as CHANGE_ME**
+<details>
+
+<summary>Values that ship as CHANGE_ME</summary>
 
 | Object | Value | Step |
 |----|----|----|
@@ -1007,13 +1217,19 @@ No output means no placeholder is left.
 | ServiceAccount `license-server-external-secrets` | The IAM role ARN (with `external-secrets`) | [Provide secrets](#provide-secrets) |
 | SecretStore `license-server-secrets-store` | The AWS Region (with `external-secrets`) | [Provide secrets](#provide-secrets) |
 
+</details>
+
 ### Run the validator
 
 It needs `bash`, `yq` v4 and `kubectl`, and contacts no cluster, so it also runs in the pipeline that checks your pull requests:
 
-    bash deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/validate/validate.sh --contract deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/contract.yaml --overlay deploy/overlays/prod
+```bash
+bash deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/validate/validate.sh --contract deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/contract.yaml --overlay deploy/overlays/prod
+```
 
-    ✓ No problems found.
+```
+✓ No problems found.
+```
 
 | Exit status | Meaning                                       |
 |-------------|-----------------------------------------------|
@@ -1028,10 +1244,12 @@ For a pipeline, add `--format json`. Each finding names its check; see [Validato
 
 Example: an overlay with a typo (`LICENSE_SERVER_WORKSPACEID`) and a password in the settings (`DB_PASSWORD`) reports:
 
-    ⚠ V5 ConfigMap license-server-config-fb7h68tg25: DB_PASSWORD is not a key of this release
-    ⚠ V5 ConfigMap license-server-config-fb7h68tg25: LICENSE_SERVER_WORKSPACEID is not a key of this release
-    ✗ V6 ConfigMap license-server-config-fb7h68tg25: DB_PASSWORD is a credential key; deliver it through a Secret
-    ✗ 1 error, 2 warnings. Fix the errors before you apply.
+```
+⚠ V5 ConfigMap license-server-config-fb7h68tg25: DB_PASSWORD is not a key of this release
+⚠ V5 ConfigMap license-server-config-fb7h68tg25: LICENSE_SERVER_WORKSPACEID is not a key of this release
+✗ V6 ConfigMap license-server-config-fb7h68tg25: DB_PASSWORD is a credential key; deliver it through a Secret
+✗ 1 error, 2 warnings. Fix the errors before you apply.
+```
 
 ## Deploy
 
@@ -1043,12 +1261,25 @@ Make sure these are in place: the External Secrets Operator and its role, or the
 
 ### Create the namespace
 
-    kubectl create namespace bito-license
+```bash
+kubectl create namespace bito-license
+```
 
 If your policy asks for Pod Security, label it with the level your database needs ([Prerequisites](#before-you-begin)):
 
-    kubectl label namespace bito-license pod-security.kubernetes.io/enforce=baseline      # bundled MySQL
-    kubectl label namespace bito-license pod-security.kubernetes.io/enforce=restricted    # your own MySQL
+**Bundled MySQL:**
+
+```bash
+kubectl label namespace bito-license pod-security.kubernetes.io/enforce=baseline
+```
+
+**OR, your own MySQL:**
+
+```bash
+kubectl label namespace bito-license pod-security.kubernetes.io/enforce=restricted
+```
+
+Run only the one that matches your database: the bundled MySQL runs as root and cannot start under `restricted`.
 
 Without `external-secrets`, create the two Secrets now ([Provide secrets](#provide-secrets)).
 
@@ -1056,21 +1287,27 @@ Without `external-secrets`, create the two Secrets now ([Provide secrets](#provi
 
 Run the script with your overlay and namespace:
 
-    deploy/bito-license-server-<VERSION>-<ARCH>/scripts/kustomize-apply.sh deploy/overlays/prod bito-license
+```bash
+deploy/bito-license-server-<VERSION>-<ARCH>/scripts/kustomize-apply.sh deploy/overlays/prod bito-license
+```
 
 Before it applies anything, it refuses an overlay that still holds `CHANGE_ME`, a namespace that does not exist or differs from the overlay's `namespace:`, a Secret in the overlay, a Secret that is missing or made both ways, and ExternalSecrets without the operator's CRDs. Then it applies the stages, one line per stage your overlay has:
 
-    Installing license server 1.0.1 into namespace bito-license
-    ✓ Stage infra applied
-    ✓ Stage pre applied (preflight passed)
-    ✓ Stage db applied (migrate Job complete)
-    ✓ Stage app applied (license-server is ready)
-    ✓ Stage post applied (post-check passed)
+```
+Installing license server 1.0.1 into namespace bito-license
+✓ Stage infra applied
+✓ Stage pre applied (preflight passed)
+✓ Stage db applied (migrate Job complete)
+✓ Stage app applied (license-server is ready)
+✓ Stage post applied (post-check passed)
 
-    ✓ License server 1.0.1 is installed in namespace bito-license.
-    ℹ Next: kubectl -n bito-license exec deploy/license-server -- license-server request
+✓ License server 1.0.1 is installed in namespace bito-license.
+ℹ Next: kubectl -n bito-license exec deploy/license-server -- license-server request
+```
 
-**What each stage applies and waits for**
+<details>
+
+<summary>What each stage applies and waits for</summary>
 
 | Stage | Applies | Waits for |
 |----|----|----|
@@ -1083,36 +1320,50 @@ Before it applies anything, it refuses an overlay that still holds `CHANGE_ME`, 
 
 Each wait lasts up to 600 seconds; set `TIMEOUT` (in seconds) to change that. Every `kubectl` command and its output go to a log file, `LOG_FILE` when you set it, otherwise `/tmp/license-server-apply-<UTC time>.log` (under `TMPDIR` when set), mode 600. The waits look only at Jobs of this release.
 
-**If the run stops**
+</details>
+
+<details>
+
+<summary>If the run stops</summary>
 
 A refusal before any apply ends with `Nothing was applied.` A stage that fails prints what failed, the commands to inspect and to try again, and the log. Earlier stages stay applied. For example:
 
-    ✗ Stage db did not finish: Job license-server-migrate-1-0-1 failed.
-      <the last 20 lines of the Job's log>
-      Inspect:    kubectl -n bito-license logs job/license-server-migrate-1-0-1
-      Try again:  kubectl -n bito-license delete job license-server-migrate-1-0-1, then run this command again
-      Log:        /tmp/license-server-apply-<UTC time>.log
+```
+✗ Stage db did not finish: Job license-server-migrate-1-0-1 failed.
+  <the last 20 lines of the Job's log>
+  Inspect:    kubectl -n bito-license logs job/license-server-migrate-1-0-1
+  Try again:  kubectl -n bito-license delete job license-server-migrate-1-0-1, then run this command again
+  Log:        /tmp/license-server-apply-<UTC time>.log
+```
 
 A failed Job stays failed, and applying again does not start it again: fix the cause, delete the Job, and run the same command again. See [Troubleshooting](#troubleshooting).
 
-**The same steps by hand**
+</details>
+
+<details>
+
+<summary>The same steps by hand</summary>
 
 Leave out the lines of a stage your overlay has nothing in: the ExternalSecret wait without `external-secrets`, the `rollout status` after stage `infra` without the bundled MySQL, stages `pre` and `post` without `preflight`, and stage `db` without `migrate-job`.
 
-    kubectl -n bito-license apply -k deploy/overlays/prod -l license-server.bito.ai/stage=infra
-    kubectl -n bito-license wait --for=condition=Ready externalsecret -l license-server.bito.ai/stage=infra --timeout=600s
-    kubectl -n bito-license rollout status deployment -l license-server.bito.ai/stage=infra --timeout=600s
-    kubectl -n bito-license apply -k deploy/overlays/prod -l license-server.bito.ai/stage=pre
-    kubectl -n bito-license wait job -l license-server.bito.ai/stage=pre,app.kubernetes.io/version=<VERSION> --for=condition=complete --timeout=600s
-    kubectl -n bito-license apply -k deploy/overlays/prod -l license-server.bito.ai/stage=db
-    kubectl -n bito-license wait job -l license-server.bito.ai/stage=db,app.kubernetes.io/version=<VERSION> --for=condition=complete --timeout=600s
-    kubectl -n bito-license apply -k deploy/overlays/prod -l license-server.bito.ai/stage=app
-    kubectl -n bito-license rollout status deployment -l license-server.bito.ai/stage=app --timeout=600s
-    kubectl -n bito-license apply -k deploy/overlays/prod -l license-server.bito.ai/stage=post
-    kubectl -n bito-license wait job -l license-server.bito.ai/stage=post,app.kubernetes.io/version=<VERSION> --for=condition=complete --timeout=600s
-    kubectl -n bito-license apply -k deploy/overlays/prod
+```bash
+kubectl -n bito-license apply -k deploy/overlays/prod -l license-server.bito.ai/stage=infra
+kubectl -n bito-license wait --for=condition=Ready externalsecret -l license-server.bito.ai/stage=infra --timeout=600s
+kubectl -n bito-license rollout status deployment -l license-server.bito.ai/stage=infra --timeout=600s
+kubectl -n bito-license apply -k deploy/overlays/prod -l license-server.bito.ai/stage=pre
+kubectl -n bito-license wait job -l license-server.bito.ai/stage=pre,app.kubernetes.io/version=<VERSION> --for=condition=complete --timeout=600s
+kubectl -n bito-license apply -k deploy/overlays/prod -l license-server.bito.ai/stage=db
+kubectl -n bito-license wait job -l license-server.bito.ai/stage=db,app.kubernetes.io/version=<VERSION> --for=condition=complete --timeout=600s
+kubectl -n bito-license apply -k deploy/overlays/prod -l license-server.bito.ai/stage=app
+kubectl -n bito-license rollout status deployment -l license-server.bito.ai/stage=app --timeout=600s
+kubectl -n bito-license apply -k deploy/overlays/prod -l license-server.bito.ai/stage=post
+kubectl -n bito-license wait job -l license-server.bito.ai/stage=post,app.kubernetes.io/version=<VERSION> --for=condition=complete --timeout=600s
+kubectl -n bito-license apply -k deploy/overlays/prod
+```
 
 A failed Job does not end its wait early; read its log when a wait runs long.
+
+</details>
 
 ## Verify the deployment
 
@@ -1120,42 +1371,52 @@ Confirm every Job finished, every pod is ready, and the server answers inside th
 
 ### Check Jobs and pods
 
-    kubectl -n bito-license get jobs -l app.kubernetes.io/version=<VERSION>
-    kubectl -n bito-license get pods
+```bash
+kubectl -n bito-license get jobs -l app.kubernetes.io/version=<VERSION>
+kubectl -n bito-license get pods
+```
 
 Every Job shows `Complete`, and the server (and the bundled MySQL) are `Running` and ready.
 
 ### Read the checks
 
-    kubectl -n bito-license logs job/license-server-preflight-<release>     # ends with "✓ Preflight passed."
-    kubectl -n bito-license logs job/license-server-post-check-<release>    # ends with "✓ Post-check passed."
+```bash
+kubectl -n bito-license logs job/license-server-preflight-<release>     # ends with "✓ Preflight passed."
+kubectl -n bito-license logs job/license-server-post-check-<release>    # ends with "✓ Post-check passed."
+```
 
 The preflight prints one line per check, P1 to P7:
 
-    ✓ P1 Secrets present
-    ✓ P2 Secret keys
-    ✓ P3 Database reachable
-    ℹ P4 TLS not checked (no ConfigMap license-server-db-ca)
-    ✓ P5 Accounts
-    ✓ P6 Database and grants
-    ✓ P7 Server version 8.4.13
-    ✓ Preflight passed.
+```
+✓ P1 Secrets present
+✓ P2 Secret keys
+✓ P3 Database reachable
+ℹ P4 TLS not checked (no ConfigMap license-server-db-ca)
+✓ P5 Accounts
+✓ P6 Database and grants
+✓ P7 Server version 8.4.13
+✓ Preflight passed.
+```
 
 With `external-db`, P4 reads `✓ P4 TLS verified with license-server-db-ca`.
 
 ### Ask the server
 
-    kubectl -n bito-license exec deploy/license-server -- license-server status
+```bash
+kubectl -n bito-license exec deploy/license-server -- license-server status
+```
 
 Until you load the key it prints:
 
-    License
-      State:         no key loaded (no_key_installed)
+```
+License
+  State:         no key loaded (no_key_installed)
 
-    Installs
-      None.
+Installs
+  None.
 
-    ⚠ No license key is loaded, so installs are refused. Get one: license-server request, then send the code to Bito.
+⚠ No license key is loaded, so installs are refused. Get one: license-server request, then send the code to Bito.
+```
 
 That is expected. Then check the server from outside, through your ingress ([Connect your ingress](#connect-your-ingress), "Check from outside").
 
@@ -1170,44 +1431,54 @@ The server prints an activation code. Bito turns it into a license key, which yo
 
 It uses `LICENSE_SERVER_WORKSPACE_ID` from your overlay; `--workspace <id>` overrides it.
 
-    kubectl -n bito-license exec deploy/license-server -- license-server request
+```bash
+kubectl -n bito-license exec deploy/license-server -- license-server request
+```
 
-    License server activation request
-      Workspace:   <WORKSPACE_ID>
-      Install ID:  <install id>
+```
+License server activation request
+  Workspace:   <WORKSPACE_ID>
+  Install ID:  <install id>
 
-    Send this activation code to Bito. It contains no secrets.
+Send this activation code to Bito. It contains no secrets.
 
-    BITOACT1.…
+BITOACT1.…
 
-    ℹ When Bito sends the key, check it with: license-server validate - < key.txt
+ℹ When Bito sends the key, check it with: license-server validate - < key.txt
+```
 
 The code is the line that starts with `BITOACT1.`. In a script, take only that line, or use `--raw`:
 
-    kubectl -n bito-license exec deploy/license-server -- license-server request --raw | jq -r .activation_code
+```bash
+kubectl -n bito-license exec deploy/license-server -- license-server request --raw | jq -r .activation_code
+```
 
-Send the code to your Bito contact or to <support@bito.ai>. Bito sends back a license key. Save it as `key.txt`.
+Send the code to your Bito contact or to <support@bito.ai>. Bito sends back a license key. Save it as `~/key.txt`, outside your Git repository.
 
 ### Check the key
 
 Check the key as the server would load it, without loading it:
 
-    kubectl -n bito-license exec -i deploy/license-server -- license-server validate - < key.txt
+```bash
+kubectl -n bito-license exec -i deploy/license-server -- license-server validate - < ~/key.txt
+```
 
-    License key check
-      ✓ size
-      ✓ parse
-      ✓ kind
-      ✓ install_id
-      ✓ max_installs
-      ✓ workspace
-      ✓ product
-      ✓ state
-      License ID:  lk_…
-      Products:    ai-architect, code-review-agent
+```
+License key check
+  ✓ size
+  ✓ parse
+  ✓ kind
+  ✓ install_id
+  ✓ max_installs
+  ✓ workspace
+  ✓ product
+  ✓ state
+  License ID:  lk_…
+  Products:    ai-architect, code-review-agent
 
-    ✓ The key is valid and would replace the loaded key.
-    ℹ Load it: set license-key in Secret license-server-license, then: kubectl -n <namespace> rollout restart deployment/license-server
+✓ The key is valid and would replace the loaded key.
+ℹ Load it: set license-key in Secret license-server-license, then: kubectl -n <namespace> rollout restart deployment/license-server
+```
 
 A refused key, for example one issued for another server, shows the failed check with `✗` and ends with `✗ The key was refused: <reason>. Nothing was changed.` (exit status 1).
 
@@ -1215,43 +1486,56 @@ A refused key, for example one issued for another server, shows the failed check
 
 Put the key in Secret `license-server-license`, key `license-key`, with the source you chose:
 
-**AWS Secrets Manager**
-
-**Secrets you created**
+#### AWS Secrets Manager
 
 Set the property `license-key` of your secret to the key, keeping the other properties. Then bring it into the Secret at once, instead of at the next hourly refresh:
 
-    kubectl -n bito-license annotate externalsecret license-server-license force-sync="$(date +%s)" --overwrite
+```bash
+kubectl -n bito-license annotate externalsecret license-server-license force-sync="$(date +%s)" --overwrite
+```
+
+**OR**
+
+#### Secrets you created
 
 Write the Secret again with the current hashes and the key, replace it, and delete the file:
 
-    umask 077
-    printf 'access-key-hashes=%s\nlicense-key=%s\n' "$(kubectl -n bito-license get secret license-server-license -o jsonpath='{.data.access-key-hashes}' | base64 -d)" "$(cat key.txt)" > license.env
-    kubectl -n bito-license create secret generic license-server-license --from-env-file=license.env --dry-run=client -o yaml | kubectl -n bito-license apply -f -
-    rm license.env
+```bash
+umask 077
+TMP=$(mktemp -d)
+printf 'access-key-hashes=%s\nlicense-key=%s\n' "$(kubectl -n bito-license get secret license-server-license -o jsonpath='{.data.access-key-hashes}' | base64 -d)" "$(cat ~/key.txt)" > "$TMP/license.env"
+kubectl -n bito-license create secret generic license-server-license --from-env-file="$TMP/license.env" --dry-run=client -o yaml | kubectl -n bito-license apply -f -
+rm -rf "$TMP"
+```
 
 The server reads the Secret only when it starts, so restart it **after** the Secret holds the key. With AWS Secrets Manager, a restart before the ExternalSecret has synced loads the old, empty value. With `reloader`, Reloader restarts the server once the Secret changes; it does not sync the ExternalSecret.
 
-    kubectl -n bito-license rollout restart deployment/license-server
-    kubectl -n bito-license rollout status deployment/license-server --timeout=600s
+```bash
+kubectl -n bito-license rollout restart deployment/license-server
+kubectl -n bito-license rollout status deployment/license-server --timeout=600s
+```
 
 ### Check the loaded key
 
-    kubectl -n bito-license exec deploy/license-server -- license-server status
+```bash
+kubectl -n bito-license exec deploy/license-server -- license-server status
+```
 
-    License
-      State:         valid, 359 days left (expires on <date>, then 30 days of grace)
-      License ID:    lk_… (server key)
-      Customer:      <your company>
-      Workspace:     <WORKSPACE_ID>
-      Products:      ai-architect, code-review-agent
-      Loaded:        <date and time> UTC
-      Installs:      0 of 2 in use, 2 free (shared by all products)
+```
+License
+  State:         valid, 359 days left (expires on <date>, then 30 days of grace)
+  License ID:    lk_… (server key)
+  Customer:      <your company>
+  Workspace:     <WORKSPACE_ID>
+  Products:      ai-architect, code-review-agent
+  Loaded:        <date and time> UTC
+  Installs:      0 of 2 in use, 2 free (shared by all products)
 
-    Installs
-      None.
+Installs
+  None.
+```
 
-When the key expires within 30 days, is in its grace period, or every install slot is in use, `status` ends with a `⚠` line that says what to do. Delete `key.txt` once the key is loaded.
+When the key expires within 30 days, is in its grace period, or every install slot is in use, `status` ends with a `⚠` line that says what to do. Delete `~/key.txt` once the key is loaded.
 
 > [!IMPORTANT]
 > The key is bound to this server's install ID, which lives in its database. A reinstall on an empty database is a new server: it refuses the old key (`key_rejected: install_mismatch`), and you activate again.
@@ -1276,31 +1560,39 @@ An install fetches the key at start only when it has no usable key and no refusa
 
 The installer writes the settings from `install.yaml` (`connectivity: offline`, `license_server_url`, `bito_workspace_id`), or asks for them at install time. Then fetch the key:
 
-    bitoarch license refresh
+```bash
+bitoarch license refresh
+```
 
 ### Kustomize installs
 
 The Kustomize package has no `bitoarch` command. Add the settings to the `literals` of the `bitoarch-env-all` entry in your AI Architect overlay. The access key is `bito-api-key` of `bitoarch-secrets`, in your secret store.
 
-YAMLkustomization.yaml (your AI Architect overlay)
+*File:* `kustomization.yaml (your AI Architect overlay)`
 
-    configMapGenerator:
-      - name: bitoarch-env-all
-        behavior: merge
-        literals:
-          - BITO_CONNECTIVITY=offline
-          - BITO_LICENSE_SERVER_URL=https://<YOUR_HOST>
-          - BITO_WORKSPACE_ID=<WORKSPACE_ID>
+```yaml
+configMapGenerator:
+  - name: bitoarch-env-all
+    behavior: merge
+    literals:
+      - BITO_CONNECTIVITY=offline
+      - BITO_LICENSE_SERVER_URL=https://<YOUR_HOST>
+      - BITO_WORKSPACE_ID=<WORKSPACE_ID>
+```
 
 Apply the overlay as AI Architect's package describes. On an existing install, `kubectl apply -k` gives the ConfigMap a new name and restarts the workloads, and cis-config fetches the key at start when it has none it can use.
 
 To fetch the key at any other time (what `bitoarch license refresh` does), call cis-config's refresh API with the install's access key, through a port-forward:
 
-    kubectl -n <AI_ARCHITECT_NAMESPACE> port-forward svc/ai-architect-config 8081:8081
+```bash
+kubectl -n <AI_ARCHITECT_NAMESPACE> port-forward svc/ai-architect-config 8081:8081
+```
 
 Then, in a second terminal:
 
-    curl -sS -X POST -H "Authorization: Bearer <ACCESS_KEY>" http://localhost:8081/api/v1/license/refresh
+```bash
+curl -sS -X POST -H "Authorization: Bearer <ACCESS_KEY>" http://localhost:8081/api/v1/license/refresh
+```
 
 It answers with the install's license after the attempt. An empty `last_renew_code` means the key was fetched; otherwise it and `last_renew_error` say why not. A 409 means no call was made, and its `message` names the missing setting.
 
@@ -1312,39 +1604,38 @@ It answers with the install's license after the attempt. An empty `last_renew_co
 
 An install that is gone keeps its slot until you release it:
 
-    kubectl -n bito-license exec deploy/license-server -- license-server release <install_id> --reason "<why>"
+```bash
+kubectl -n bito-license exec deploy/license-server -- license-server release <install_id> --reason "<why>"
+```
 
-    ✓ Released install <install_id>. Its slot is free.
+```
+✓ Released install <install_id>. Its slot is free.
+```
 
 ## Point Code Review Agent at the server
 
-A Code Review Agent install takes its license from this server in license-server mode: its auth-service fetches the license at start, and there is no activation screen. The Code Review Agent guide, *Deploying Bito Code Review Agent on Amazon EKS*, covers the install; this page lists what it needs for the license server. Its namespace in these commands is `bito`, as in that guide.
+A Code Review Agent install takes its license from this server in license-server mode: its auth-service fetches the license at start, and there is no activation screen. The Code Review Agent guide, [*Deploying Bito Code Review Agent on Amazon EKS*](https://github.com/gitbito/CodeReviewAgent-Kustomize/blob/main/docs/EKS_DEPLOYMENT_GUIDE.md), covers the install; this page lists what it needs for the license server. Its namespace in these commands is `bito`, as in that guide.
 
 ### What each install needs
 
-Set these in the overlay's `config.env` before the first apply (that guide's *Step 7: Configuration settings*, under *License*). auth-service keeps the workspace ID from its first start and refuses a different one later.
+Set these in the overlay's `config.env` before the first apply (that guide's [Step 7: Configuration settings, License](https://github.com/gitbito/CodeReviewAgent-Kustomize/blob/main/docs/EKS_DEPLOYMENT_GUIDE.md#license)). auth-service keeps the workspace ID from its first start and refuses a different one later.
 
 | Setting | Set it to |
 |----|----|
 | `licenseServerUrl` | Your ingress's URL for the server, `https://<YOUR_HOST>`, with no user name or password; for an install in the same cluster, `http://license-server.bito-license.svc.cluster.local:8405` |
 | `licenseWorkspaceId` | `<WORKSPACE_ID>`: the workspace the server is licensed for (`LICENSE_SERVER_WORKSPACE_ID`), and the one AI Architect uses, if you run it |
 | `licenseEnvironment` | `production` |
-| `licenseServerCaFile` | `/etc/bito/license-server-ca/ca.crt`, only when the server's certificate is from a private CA (below) |
 | `licenseServerAllowHttp` | `true` (the default) accepts an `http://` URL; `false` accepts only `https://` |
 
-The access key goes in Secrets Manager, never in `config.env`: property `license-server-access-key` of the install's secret, which becomes Secret `license-server-access` (that guide's section 5). Use a Bito access key whose hash is in `access-key-hashes` ([Provide secrets](#provide-secrets)). Without Secrets Manager, create that Secret yourself, as section 3 of the package's `kustomize/README.md` describes under License-server mode.
+The access key goes in Secrets Manager, never in `config.env`: property `license-server-access-key` of the install's secret, which becomes Secret `license-server-access` (that guide's [Step 3: Provide secrets](https://github.com/gitbito/CodeReviewAgent-Kustomize/blob/main/docs/EKS_DEPLOYMENT_GUIDE.md#step-3-provide-secrets)). Use a Bito access key whose hash is in `access-key-hashes` ([Provide secrets](#provide-secrets)). Without Secrets Manager, create that Secret yourself, as section 3 of the package's `kustomize/README.md` describes under License-server mode.
 
-Over `http://` the access key travels unencrypted, so keep that path inside your network.
-
-### A server certificate from a private CA
-
-Create the ConfigMap before you apply, and set `licenseServerCaFile` as above:
-
-    kubectl -n bito create configmap license-server-ca --from-file=ca.crt=<CA_FILE>
+Over `http://` the access key travels unencrypted, so keep that path inside your network. Over `https://`, the server's certificate must come from a publicly trusted CA: private CAs aren't supported.
 
 ### Check the license
 
-    curl -sS https://<CRA_HOST>/auth/api/license/status | jq '{state, usable, reason, source, workspace_id}'
+```bash
+curl -sS https://<CRA_HOST>/auth/api/license/status | jq '{state, usable, reason, source, workspace_id}'
+```
 
 `source` is `license-server`, `workspace_id` is your `licenseWorkspaceId`, and `usable` turns `true` once the key is fetched; if it does not, `reason` says why. The license screen then names the problem in its title, for example "No free installation slot on the license server". Fix it on the license server, then press **Fetch license**. `license-server status` then lists the install under `Installs`.
 
@@ -1354,12 +1645,16 @@ Create the ConfigMap before you apply, and set `licenseServerCaFile` as above:
 
 **Change the access key.** Change `license-server-access-key` in Secrets Manager, force the sync of `license-server-access`, then restart auth-service, which reads the key at start:
 
-    kubectl -n bito annotate externalsecret license-server-access force-sync="$(date +%s)" --overwrite
-    kubectl -n bito rollout restart deploy/auth-service
+```bash
+kubectl -n bito annotate externalsecret license-server-access force-sync="$(date +%s)" --overwrite
+kubectl -n bito rollout restart deploy/auth-service
+```
 
 **Uninstall.** When you will delete the install's data (the namespace or the volumes), first free its slot while auth-service still runs, or the slot stays counted. It prints `"released":true`:
 
-    kubectl -n bito exec deploy/auth-service -- /opt/bito/auth-service/auth-service license release
+```bash
+kubectl -n bito exec deploy/auth-service -- /opt/bito/auth-service/auth-service license release
+```
 
 Keeping the data keeps the slot. If the install is already gone, free its slot on the server, as below.
 
@@ -1367,9 +1662,13 @@ Keeping the data keeps the slot. If the install is already gone, free its slot o
 
 On the server, an install that is gone keeps its slot until you release it, whatever its product:
 
-    kubectl -n bito-license exec deploy/license-server -- license-server release <install_id> --reason "<why>"
+```bash
+kubectl -n bito-license exec deploy/license-server -- license-server release <install_id> --reason "<why>"
+```
 
-    ✓ Released install <install_id>. Its slot is free.
+```
+✓ Released install <install_id>. Its slot is free.
+```
 
 ## Configuration settings
 
@@ -1381,12 +1680,14 @@ Add `KEY=value` lines to `literals` of the `configMapGenerator` entry `license-s
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    configMapGenerator:
-      - name: license-server-config
-        behavior: merge
-        literals:
-          - LICENSE_SERVER_ENV=production
-          - LICENSE_SERVER_WORKSPACE_ID=<WORKSPACE_ID>
+```yaml
+configMapGenerator:
+  - name: license-server-config
+    behavior: merge
+    literals:
+      - LICENSE_SERVER_ENV=production
+      - LICENSE_SERVER_WORKSPACE_ID=<WORKSPACE_ID>
+```
 
 The package generates `license-server-config` from `kustomize/base/infra/license-server-config.env`, and the server reads it. A change gives the ConfigMap a new name, so the server restarts by itself. No Job runs again.
 
@@ -1406,29 +1707,35 @@ The package generates `license-server-config` from `kustomize/base/infra/license
 
 ### Settings that need a patch
 
-**CPU and memory**
+<details>
+
+<summary>CPU and memory</summary>
 
 The server requests 50m CPU and 64Mi memory, with a 256Mi memory limit; the bundled MySQL requests 100m CPU and 512Mi, with a 1Gi limit. To change them:
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    patches:
-      - target: {kind: Deployment, name: license-server}
-        patch: |-
-          - op: replace
-            path: /spec/template/spec/containers/0/resources
-            value:
-              requests: {cpu: 100m, memory: 128Mi}
-              limits: {memory: 512Mi}
-      - target: {kind: Deployment, name: license-server-mysql}
-        patch: |-
-          - op: replace
-            path: /spec/template/spec/containers/0/resources
-            value:
-              requests: {cpu: 250m, memory: 1Gi}
-              limits: {memory: 2Gi}
+```yaml
+patches:
+  - target: {kind: Deployment, name: license-server}
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests: {cpu: 100m, memory: 128Mi}
+          limits: {memory: 512Mi}
+  - target: {kind: Deployment, name: license-server-mysql}
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests: {cpu: 250m, memory: 1Gi}
+          limits: {memory: 2Gi}
+```
 
 Leave out the second entry without the bundled MySQL. MySQL's buffer pool stays 256 MiB whatever its memory limit.
+
+</details>
 
 ## The license-server command
 
@@ -1436,28 +1743,70 @@ The `license-server` command runs inside the server's pod and talks to its admin
 
 ### Run it
 
-    kubectl -n bito-license exec deploy/license-server -- license-server --help
-    kubectl -n bito-license exec deploy/license-server -- license-server status --help
+```bash
+kubectl -n bito-license exec deploy/license-server -- license-server --help
+kubectl -n bito-license exec deploy/license-server -- license-server status --help
+```
 
 ### Commands
 
-| Group | Command | Does |
-|----|----|----|
-| Setup | `request [--workspace <id>]` | Prints this server's activation code to send to Bito |
-|  | `validate <file|->` | Checks the key Bito sends before you load it |
-|  | `hash-key [-]` | Prints the access-key hash for `access-key-hashes` (`LICENSE_SERVER_ACCESS_KEY_HASHES`). Needs no server. |
-| Status | `status [--raw]` | Shows the loaded key, its products and every install, with a warning when a step is due |
-|  | `version` | Prints the build version |
-| Installs | `release <id> --reason <text>` | Frees the slot of an install that is gone |
-| Server | `serve`, `migrate` | Run in the pod and in the migrate Job; not for you to call |
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Command</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td rowspan="3">Setup</td>
+<td><code>request [--workspace &lt;id&gt;]</code></td>
+<td>Prints this server's activation code to send to Bito</td>
+</tr>
+<tr>
+<td><code>validate &lt;file|-&gt;</code></td>
+<td>Checks the key Bito sends before you load it</td>
+</tr>
+<tr>
+<td><code>hash-key [-]</code></td>
+<td>Prints the access-key hash for <code>access-key-hashes</code> (<code>LICENSE_SERVER_ACCESS_KEY_HASHES</code>). Needs no server.</td>
+</tr>
+<tr>
+<td rowspan="2">Status</td>
+<td><code>status [--raw]</code></td>
+<td>Shows the loaded key, its products and every install, with a warning when a step is due</td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td>Prints the build version</td>
+</tr>
+<tr>
+<td>Installs</td>
+<td><code>release &lt;id&gt; --reason &lt;text&gt;</code></td>
+<td>Frees the slot of an install that is gone</td>
+</tr>
+<tr>
+<td>Server</td>
+<td><code>serve</code>, <code>migrate</code></td>
+<td>Run in the pod and in the migrate Job; not for you to call</td>
+</tr>
+</tbody>
+</table>
 
 Each admin command takes `--raw` to print the admin API's JSON as is. Exit status: 0 done, 1 refused, 2 the server could not be reached or failed.
 
-**Hash a key with the running server**
+<details>
 
-Once the server runs, you can hash a key in its pod instead of with Docker. Save the key as `newkey.txt` first:
+<summary>Hash a key with the running server</summary>
 
-    kubectl -n bito-license exec -i deploy/license-server -- license-server hash-key - < newkey.txt
+Once the server runs, you can hash a key in its pod instead of with Docker. Save the key as `~/newkey.txt` first, outside your Git repository:
+
+```bash
+kubectl -n bito-license exec -i deploy/license-server -- license-server hash-key - < ~/newkey.txt
+```
+
+</details>
 
 ## Container images
 
@@ -1478,29 +1827,35 @@ Copy both images to your registry, keeping their tags. Then add to your overlay:
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    images:
-      - name: docker.io/bitoai/license-server
-        newName: <REGISTRY>/bitoai/license-server
-      - name: docker.io/library/mysql
-        newName: <REGISTRY>/library/mysql
+```yaml
+images:
+  - name: docker.io/bitoai/license-server
+    newName: <REGISTRY>/bitoai/license-server
+  - name: docker.io/library/mysql
+    newName: <REGISTRY>/library/mysql
+```
 
 Keep the last part of each repository name (`license-server`, `mysql`) and the tag: the validator recognises an image by that part and checks its tag (check V8). With Amazon ECR and nodes that may pull from it, no pull secret is needed. Otherwise create one and add it to the pods:
 
-    kubectl -n bito-license create secret docker-registry <PULL_SECRET> --docker-server=<REGISTRY> --docker-username=<USER> --docker-password=<PASSWORD>
+```bash
+kubectl -n bito-license create secret docker-registry <PULL_SECRET> --docker-server=<REGISTRY> --docker-username=<USER> --docker-password=<PASSWORD>
+```
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    patches:
-      - target: {kind: Deployment}
-        patch: |-
-          - op: add
-            path: /spec/template/spec/imagePullSecrets
-            value: [{name: <PULL_SECRET>}]
-      - target: {kind: Job}
-        patch: |-
-          - op: add
-            path: /spec/template/spec/imagePullSecrets
-            value: [{name: <PULL_SECRET>}]
+```yaml
+patches:
+  - target: {kind: Deployment}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/imagePullSecrets
+        value: [{name: <PULL_SECRET>}]
+  - target: {kind: Job}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/imagePullSecrets
+        value: [{name: <PULL_SECRET>}]
+```
 
 > [!NOTE]
 > Changing `images:` or the pull secret after a release's Jobs ran makes `kubectl apply` refuse those Jobs. Delete them first ([Troubleshooting](#troubleshooting)).
@@ -1538,82 +1893,90 @@ A full overlay for EKS with the bundled MySQL on gp3, secrets from AWS Secrets M
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    apiVersion: kustomize.config.k8s.io/v1beta1
-    kind: Kustomization
+```yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
 
-    namespace: bito-license
+namespace: bito-license
 
-    resources:
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/base
-      - ingress-license-server.yaml
+resources:
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/base
+  - ingress-license-server.yaml
 
-    components:
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/bundled-mysql
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/migrate-job
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-secrets
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/preflight
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/reloader
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/storage-eks
+components:
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/bundled-mysql
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/migrate-job
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-secrets
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/preflight
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/reloader
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/storage-eks
 
-    configMapGenerator:
-      - name: license-server-config
-        behavior: merge
-        literals:
-          - LICENSE_SERVER_ENV=production
-          - LICENSE_SERVER_WORKSPACE_ID=<WORKSPACE_ID>
+configMapGenerator:
+  - name: license-server-config
+    behavior: merge
+    literals:
+      - LICENSE_SERVER_ENV=production
+      - LICENSE_SERVER_WORKSPACE_ID=<WORKSPACE_ID>
 
-    patches:
-      - target: {kind: NetworkPolicy, name: license-server}
-        patch: |-
-          - op: replace
-            path: /spec/ingress/0/from
-            value:
-              - namespaceSelector:
-                  matchLabels:
-                    kubernetes.io/metadata.name: <INGRESS_NAMESPACE>
-      - target: {kind: ServiceAccount, name: license-server-external-secrets}
-        patch: |-
-          - op: replace
-            path: /metadata/annotations/eks.amazonaws.com~1role-arn
-            value: arn:aws:iam::<ACCOUNT_ID>:role/<SECRETS_READER_ROLE>
-      - target: {group: external-secrets.io, kind: SecretStore, name: license-server-secrets-store}
-        patch: |-
-          - op: replace
-            path: /spec/provider/aws/region
-            value: <REGION>
-      - target: {group: external-secrets.io, kind: ExternalSecret, name: license-server-db}
-        patch: |-
-          - op: add
-            path: /spec/data/-
-            value:
-              secretKey: mysql-root-password
-              remoteRef:
-                key: license-server/platform
-                property: mysql-root-password
+patches:
+  - target: {kind: NetworkPolicy, name: license-server}
+    patch: |-
+      - op: replace
+        path: /spec/ingress/0/from
+        value:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: <INGRESS_NAMESPACE>
+  - target: {kind: ServiceAccount, name: license-server-external-secrets}
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/eks.amazonaws.com~1role-arn
+        value: arn:aws:iam::<ACCOUNT_ID>:role/<SECRETS_READER_ROLE>
+  - target: {group: external-secrets.io, kind: SecretStore, name: license-server-secrets-store}
+    patch: |-
+      - op: replace
+        path: /spec/provider/aws/region
+        value: <REGION>
+  - target: {group: external-secrets.io, kind: ExternalSecret, name: license-server-db}
+    patch: |-
+      - op: add
+        path: /spec/data/-
+        value:
+          secretKey: mysql-root-password
+          remoteRef:
+            key: license-server/platform
+            property: mysql-root-password
+```
 
 `ingress-license-server.yaml` is the Ingress from [Connect your ingress](#connect-your-ingress). The secret `license-server/platform` holds the eight properties of the bundled MySQL ([Provide secrets](#provide-secrets)).
 
-**Your MySQL with TLS instead**
+<details>
+
+<summary>Your MySQL with TLS instead</summary>
 
 Remove `bundled-mysql`, `storage-eks` and the `mysql-root-password` patch, then add:
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
-    components:
-      # after migrate-job
-      - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-db
+```yaml
+components:
+  # after migrate-job
+  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-db
 
-    configMapGenerator:
-      # beside license-server-config
-      - name: license-server-db-ca
-        files:
-          - ca.pem=db-ca.pem
-        options:
-          disableNameSuffixHash: true
-          labels:
-            license-server.bito.ai/stage: infra
+configMapGenerator:
+  # beside license-server-config
+  - name: license-server-db-ca
+    files:
+      - ca.pem=db-ca.pem
+    options:
+      disableNameSuffixHash: true
+      labels:
+        license-server.bito.ai/stage: infra
+```
 
 and the `mysql-tls`, `mysql-migrate-user` and `mysql-migrate-password` patch of [Set up the database](#set-up-the-database). That overlay also builds and passes the validator.
+
+</details>
 
 ## Day-2 operations
 
@@ -1623,7 +1986,9 @@ Change settings and Secrets, rotate the access key, upgrade and roll back with t
 
 Edit `literals` of `license-server-config` ([Configuration settings](#configuration-settings)), validate, then apply. The server restarts by itself; no Job runs again.
 
-    kubectl -n bito-license apply -k deploy/overlays/prod
+```bash
+kubectl -n bito-license apply -k deploy/overlays/prod
+```
 
 ### Change a Secret
 
@@ -1631,16 +1996,22 @@ Edit `literals` of `license-server-config` ([Configuration settings](#configurat
 
 - **AWS Secrets Manager:** change the property, then bring it in at once:
 
-    kubectl -n bito-license annotate externalsecret license-server-db license-server-license force-sync="$(date +%s)" --overwrite
+```bash
+kubectl -n bito-license annotate externalsecret license-server-db license-server-license force-sync="$(date +%s)" --overwrite
+```
 
-- **Secrets you created:** write an env file with every key of that Secret (with `umask 077`, outside Git), replace the Secret, and delete the file:
+- **Secrets you created:** write an env file with every key of that Secret to a private temporary folder (`umask 077; TMP=$(mktemp -d)`, then `"$TMP/db.env"`), replace the Secret, and delete the file:
 
-    kubectl -n bito-license create secret generic license-server-db --from-env-file=db.env --dry-run=client -o yaml | kubectl -n bito-license apply -f -
-    rm db.env
+```bash
+kubectl -n bito-license create secret generic license-server-db --from-env-file="$TMP/db.env" --dry-run=client -o yaml | kubectl -n bito-license apply -f -
+rm -rf "$TMP"
+```
 
 The server reads its Secrets only when it starts. With `reloader`, the server restarts by itself. Without it:
 
-    kubectl -n bito-license rollout restart deployment/license-server
+```bash
+kubectl -n bito-license rollout restart deployment/license-server
+```
 
 > [!WARNING]
 > With the bundled MySQL, a new password in `license-server-db` does not change the account in MySQL: MySQL read it only on its first start.
@@ -1652,8 +2023,10 @@ While both hashes are listed, both keys work.
 1.  Hash the new key ([The license-server command](#the-license-server-command)) and add the hash after a comma: `<old-hash>,<new-hash>`. Change the Secret as above, and restart the server.
 2.  Move every install to the new key, then fetch. On an installer-based AI Architect install:
 
-    bitoarch update-api-key
-    bitoarch license refresh
+```bash
+bitoarch update-api-key
+bitoarch license refresh
+```
 
 On a Kustomize AI Architect install, change `bito-api-key` in your secret store, bring it to the pods as the package's `kubectl/README.md` describes under Secret rotation, then call the refresh API with the new key ([Point AI Architect at the server](#point-ai-architect-at-the-server)). On Code Review Agent, change the key as [Point Code Review Agent at the server](#point-code-review-agent-at-the-server) describes.
 
@@ -1665,23 +2038,31 @@ On a Kustomize AI Architect install, change `bito-api-key` in your secret store,
 2.  Download and unpack the new package next to the old one ([Download the package](#download-the-package)).
 3.  Change every `bito-license-server-<OLD_VERSION>-<ARCH>` path in your overlay to the new folder. Compare the example overlay you started from, and carry any change into yours:
 
-    diff -r deploy/bito-license-server-<OLD_VERSION>-<ARCH>/kustomize/examples/overlays/bundled-db deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/examples/overlays/bundled-db
+```bash
+diff -r deploy/bito-license-server-<OLD_VERSION>-<ARCH>/kustomize/examples/overlays/bundled-db deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/examples/overlays/bundled-db
+```
 
 4.  [Validate](#validate-the-overlay) against the new contract, then run the new package's script. With `migrate-job`, the new release's Job migrates the schema, and the new server refuses to start until it has completed.
 
-    deploy/bito-license-server-<VERSION>-<ARCH>/scripts/kustomize-apply.sh deploy/overlays/prod bito-license
-    kubectl -n bito-license exec deploy/license-server -- license-server version
+```bash
+deploy/bito-license-server-<VERSION>-<ARCH>/scripts/kustomize-apply.sh deploy/overlays/prod bito-license
+kubectl -n bito-license exec deploy/license-server -- license-server version
+```
 
 5.  `kubectl apply` removes nothing. List what the older release left, review it, then delete the old Jobs. Delete an old ConfigMap by name once the new server runs.
 
-    kubectl -n bito-license get deployment,job,configmap,service -l 'license-server.bito.ai/stage,app.kubernetes.io/version!=<VERSION>'
-    kubectl -n bito-license delete job -l 'license-server.bito.ai/stage,app.kubernetes.io/version!=<VERSION>'
+```bash
+kubectl -n bito-license get deployment,job,configmap,service -l 'license-server.bito.ai/stage,app.kubernetes.io/version!=<VERSION>'
+kubectl -n bito-license delete job -l 'license-server.bito.ai/stage,app.kubernetes.io/version!=<VERSION>'
+```
 
 ### Roll back
 
 When the new release changed the database, restore the backup too: the older server does not undo the newer release's changes. Installs registered or released since the backup are then lost from the server.
 
-    kubectl -n bito-license scale deployment/license-server --replicas=0
+```bash
+kubectl -n bito-license scale deployment/license-server --replicas=0
+```
 
 Load the backup when needed ([Back up and restore](#back-up-and-restore)), point the overlay back at the older package, and run the older package's script. The apply sets the replica count back. After a restore, fetch the key again on every AI Architect install that uses this server: `bitoarch license refresh`, or on a Kustomize install the refresh API ([Point AI Architect at the server](#point-ai-architect-at-the-server)).
 
@@ -1689,19 +2070,25 @@ Load the backup when needed ([Back up and restore](#back-up-and-restore)), point
 
 **Keep the data.** Delete the workloads; the volume claim and the Secrets stay, so a later install with the same overlay gets the same server back:
 
-    kubectl -n bito-license delete deployment,service,job,configmap,networkpolicy -l app.kubernetes.io/part-of=license-server
+```bash
+kubectl -n bito-license delete deployment,service,job,configmap,networkpolicy -l app.kubernetes.io/part-of=license-server
+```
 
 **Purge.** Delete the namespace (or the claim `license-server-mysql`, or your own database):
 
-    kubectl delete namespace bito-license
+```bash
+kubectl delete namespace bito-license
+```
 
 > [!WARNING]
 > A purge loses the server's identity. A new server is a new server to Bito: a Bito admin must retire the old server's install, and you activate the license again. Back up first if you may need the old server back.
 
 What happens to the EBS volume depends on the storage class's reclaim policy. With `Delete` (the `gp3` class in [Configure storage](#configure-storage)), deleting the claim deletes the volume and its data. With `Retain`, the volume stays; to delete it with the claim, switch its PersistentVolume to `Delete` first:
 
-    kubectl get pv | grep bito-license/license-server-mysql
-    kubectl patch pv <PV_NAME> -p '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}'
+```bash
+kubectl get pv | grep bito-license/license-server-mysql
+kubectl patch pv <PV_NAME> -p '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}'
+```
 
 ## Back up and restore
 
@@ -1721,33 +2108,45 @@ Keep the backup files like the database: they hold passwords and the key.
 
 **Bundled MySQL.** The password and the database name are read inside the MySQL container, so nothing is printed:
 
-    kubectl -n bito-license exec deploy/license-server-mysql -- sh -c 'exec mysqldump --single-transaction -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' > license-server.sql
+```bash
+kubectl -n bito-license exec deploy/license-server-mysql -- sh -c 'exec mysqldump --single-transaction -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' > license-server.sql
+```
 
 **Your own MySQL.** Use your own consistent backup of the whole database, for example an RDS snapshot.
 
 **The Secrets, if you created them yourself:**
 
-    kubectl -n bito-license get secret license-server-db license-server-license -o yaml > secrets-backup.yaml
+```bash
+kubectl -n bito-license get secret license-server-db license-server-license -o yaml > secrets-backup.yaml
+```
 
 ### Restore
 
 1.  Stop the server:
 
-    kubectl -n bito-license scale deployment/license-server --replicas=0
+```bash
+kubectl -n bito-license scale deployment/license-server --replicas=0
+```
 
 2.  Load the dump. Bundled MySQL:
 
-    kubectl -n bito-license exec -i deploy/license-server-mysql -- sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' < license-server.sql
+```bash
+kubectl -n bito-license exec -i deploy/license-server-mysql -- sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' < license-server.sql
+```
 
 3.  If you created the Secrets yourself and they are gone, apply them from the backup. Skip this with AWS Secrets Manager.
 
-    grep -v -E '^ +(resourceVersion|uid|creationTimestamp):' secrets-backup.yaml | kubectl -n bito-license apply -f -
+```bash
+grep -v -E '^ +(resourceVersion|uid|creationTimestamp):' secrets-backup.yaml | kubectl -n bito-license apply -f -
+```
 
 4.  Start the server and check it:
 
-    kubectl -n bito-license scale deployment/license-server --replicas=1
-    kubectl -n bito-license rollout status deployment/license-server --timeout=600s
-    kubectl -n bito-license exec deploy/license-server -- license-server status
+```bash
+kubectl -n bito-license scale deployment/license-server --replicas=1
+kubectl -n bito-license rollout status deployment/license-server --timeout=600s
+kubectl -n bito-license exec deploy/license-server -- license-server status
+```
 
 5.  On every AI Architect install that uses this server, fetch the key again: `bitoarch license refresh`, or on a Kustomize install the refresh API ([Point AI Architect at the server](#point-ai-architect-at-the-server)). A restart of the install is not enough: an install that has a key fetches it again only when you refresh it.
 
@@ -1796,8 +2195,10 @@ Common symptoms, their likely causes, and where to look first. Each refusal or f
 
 A failed Job stays failed: fix the cause, delete the Job, and run the script again.
 
-    kubectl -n bito-license delete job license-server-preflight-<release>
-    deploy/bito-license-server-<VERSION>-<ARCH>/scripts/kustomize-apply.sh deploy/overlays/prod bito-license
+```bash
+kubectl -n bito-license delete job license-server-preflight-<release>
+deploy/bito-license-server-<VERSION>-<ARCH>/scripts/kustomize-apply.sh deploy/overlays/prod bito-license
+```
 
 ### Ingress and license
 
@@ -1811,12 +2212,14 @@ A failed Job stays failed: fix the cause, delete the Job, and run the script aga
 | `✗ Could not reach the license server's admin API` | The command ran outside the pod, or the server is not running | `kubectl -n bito-license logs deploy/license-server` |
 | Installs show unknown or inactive after a restore | They have not fetched since | `bitoarch license refresh` on each AI Architect install, or the refresh API on a Kustomize install ([Point AI Architect at the server](#point-ai-architect-at-the-server)) |
 | Code Review Agent: the license screen says "No free installation slot on the license server", "The license server didn't accept this installation's access key", "Bito can't reach the license server" or "The license server has no license for this workspace" | Every slot is in use, the access key's hash is not in `access-key-hashes`, the server is unreachable, or the workspace ID differs | The steps on the screen and the `reason` in the license status, then **Fetch license** ([Point Code Review Agent at the server](#point-code-review-agent-at-the-server)) |
-| Code Review Agent: the key is refused, or `workspace_id` in the license status is not your `licenseWorkspaceId` | The key is for another workspace, or `licenseWorkspaceId` was changed after the first start (the install keeps the first one) | `curl https://<CRA_HOST>/auth/api/license/status`; `kubectl -n bito logs deploy/auth-service | grep 'refusing workspace id'` |
-| Code Review Agent cannot reach the server over `https://`: a certificate error | The server's certificate is from a private CA the install does not trust | `licenseServerCaFile` and ConfigMap `license-server-ca` ([Point Code Review Agent at the server](#point-code-review-agent-at-the-server)) |
+| Code Review Agent: the key is refused, or `workspace_id` in the license status is not your `licenseWorkspaceId` | The key is for another workspace, or `licenseWorkspaceId` was changed after the first start (the install keeps the first one) | `curl https://<CRA_HOST>/auth/api/license/status`; `kubectl -n bito logs deploy/auth-service \| grep 'refusing workspace id'` |
+| Code Review Agent cannot reach the server over `https://`: a certificate error | The server's certificate isn't from a publicly trusted CA. Private CAs aren't supported. | Use a certificate from a public CA on your ingress |
 
 For Bito support, send the output of:
 
-    kubectl -n bito-license exec deploy/license-server -- license-server status --raw
+```bash
+kubectl -n bito-license exec deploy/license-server -- license-server status --raw
+```
 
 ## Known limitations
 
@@ -1825,10 +2228,11 @@ What this release does not support, and what to do instead.
 | Limitation | What to do |
 |----|----|
 | The package creates no Ingress. The `nginx`, `nginx-tls`, `ingress` and `byo-ingress-*` components ship but are not supported. | Route through your own ingress controller or load balancer ([Connect your ingress](#connect-your-ingress)). |
-| Internet-facing exposure is not supported. AI Architect cannot trust a certificate from a private CA on your ingress; Code Review Agent can, through `licenseServerCaFile`. | Expose the server inside your network. |
+| Internet-facing exposure is not supported. Neither AI Architect nor Code Review Agent can trust a certificate from a private CA on your ingress. | Expose the server inside your network. |
 | No Argo CD or Flux examples ship with the package. | Apply with `scripts/kustomize-apply.sh`, or follow the stage order by hand. |
 | No scripted backup or restore on Kubernetes. | Use the commands in [Back up and restore](#back-up-and-restore). |
 | The bundled MySQL reads its passwords only on the first start. | Do not rotate them in the Secret; keep them with the backups. |
 | The validator does not detect this guide's placeholders; an unknown setting is only a warning. | Run the placeholder search in [Validate the overlay](#validate-the-overlay) and read the warnings. |
 | The NetworkPolicy does nothing without NetworkPolicy enforcement. | Turn on the VPC CNI's network policy agent, or use a CNI that enforces it. |
 
+© 2026 Bito Inc. All rights reserved. · For help, contact <support@bito.ai>

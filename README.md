@@ -60,7 +60,8 @@ The license server ships as a **Kustomize package**. You describe your environme
 | `license-server-preflight-<release>`, `license-server-post-check-<release>` | Job | Checks the Secrets and the database before the schema changes, and the server after the install |
 | `license-server` | NetworkPolicy | Admits only your ingress controller to port 8405 |
 
-> **Important:** The package creates no Ingress. Your own ingress controller or load balancer routes to Service `license-server`, port 8405, and terminates TLS.
+> [!IMPORTANT]
+> The package creates no Ingress. Your own ingress controller or load balancer routes to Service `license-server`, port 8405, and terminates TLS.
 
 ---
 
@@ -108,7 +109,7 @@ Before you start, make sure your environment meets the following requirements. T
 | Bundled MySQL | A ReadWriteOnce block storage class (gp3 with the `storage-eks` component). Never NFS |
 | Your own MySQL | MySQL 8.0 or 8.4 (Amazon RDS or Aurora MySQL 3), already running, with the database and accounts of `kustomize/docs/database-grants.sql` |
 
-> **Notes**
+> [!NOTE]
 > - **Resources:** the server requests 50m CPU and 64Mi memory (256Mi limit). The bundled MySQL requests 100m CPU and 512Mi (1Gi limit).
 > - **Pod Security:** `restricted` with your own MySQL. `baseline` with the bundled MySQL, which starts as root.
 > - **Architecture:** the images are multi-architecture (amd64 and arm64).
@@ -134,7 +135,7 @@ Before you start, make sure your environment meets the following requirements. T
 
 Every command runs from the root of the Git repository that holds your overlay. The namespace in every example is `bito-license`.
 
-### Step 1- Download the package
+### Step 1: Download the package
 
 Pick the file for your nodes' architecture (`kubectl get nodes -L kubernetes.io/arch`). The amd64 and arm64 files of a release are identical apart from the name.
 
@@ -144,12 +145,13 @@ curl -fLO https://github.com/gitbito/bito-license-kustomize/releases/download/<V
 
 Bito tells you the version.
 
-### Step 2- Unpack next to your overlay
+### Step 2: Unpack next to your overlay
 
 Keep the package unchanged in your Git repository. An upgrade then adds one folder and changes one path.
 
 ```bash
 mkdir -p deploy && tar -xzf bito-license-server-<VERSION>-<ARCH>.tar.gz -C deploy
+rm bito-license-server-<VERSION>-<ARCH>.tar.gz
 ```
 
 ```
@@ -160,7 +162,7 @@ deploy/
         └── kustomization.yaml               # your overlay
 ```
 
-### Step 3- Create your overlay
+### Step 3: Create your overlay
 
 Copy an example overlay: `bundled-db` for the bundled MySQL, or `external-db` for your own MySQL.
 
@@ -180,7 +182,7 @@ configMapGenerator:
       - LICENSE_SERVER_WORKSPACE_ID=<WORKSPACE_ID>
 ```
 
-### Step 4- Provide the Secrets
+### Step 4: Provide the Secrets
 
 The server reads two Secrets, `license-server-db` and `license-server-license`, either from AWS Secrets Manager through the External Secrets Operator, or created by you. Hash the Bito access key first:
 
@@ -194,7 +196,7 @@ Without Docker, use `sha256sum` (on macOS, `shasum -a 256`). Paste the key witho
 read -rs KEY && printf '%s' "$KEY" | sha256sum | cut -d' ' -f1; unset KEY
 ```
 
-### Step 5- Validate the overlay
+### Step 5: Validate the overlay
 
 ```bash
 kubectl kustomize deploy/overlays/prod | grep -nE '<[A-Z_]+>|CHANGE_ME'
@@ -203,7 +205,7 @@ bash deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/validate/validate.sh 
   --overlay deploy/overlays/prod
 ```
 
-### Step 6- Deploy
+### Step 6: Deploy
 
 ```bash
 kubectl create namespace bito-license
@@ -212,7 +214,7 @@ deploy/bito-license-server-<VERSION>-<ARCH>/scripts/kustomize-apply.sh deploy/ov
 
 The script applies five stages in order: `infra → pre → db → app → post`.
 
-### Step 7- Verify the deployment
+### Step 7: Verify the deployment
 
 ```bash
 kubectl -n bito-license get jobs -l app.kubernetes.io/version=<VERSION>
@@ -222,21 +224,31 @@ kubectl -n bito-license exec deploy/license-server -- license-server status
 
 Until you load a key, `status` reports `no key loaded`. That is expected.
 
-### Step 8- Activate the license
+### Step 8: Activate the license
 
 ```bash
 kubectl -n bito-license exec deploy/license-server -- license-server request
 ```
 
-Send the activation code (the line starting with `BITOACT1.`) to your Bito contact or to [support@bito.ai](mailto:support@bito.ai). Save the license key Bito returns as `key.txt`, check it, then load it into Secret `license-server-license`, key `license-key`:
+Send the activation code (the line starting with `BITOACT1.`) to your Bito contact or to [support@bito.ai](mailto:support@bito.ai). Save the license key Bito returns as `~/key.txt`, outside your Git repository, and check it:
 
 ```bash
-kubectl -n bito-license exec -i deploy/license-server -- license-server validate - < key.txt
+kubectl -n bito-license exec -i deploy/license-server -- license-server validate - < ~/key.txt
 ```
 
 The check lists the products the key covers, for example `ai-architect, code-review-agent`.
 
-The server reads the Secret only when it starts. Once the Secret holds the key, restart the server:
+Then load it into Secret `license-server-license`, key `license-key`:
+
+- **AWS Secrets Manager:** set the property `license-key` of your secret to the key, then bring it into the cluster at once (the operator otherwise syncs only every hour):
+
+  ```bash
+  kubectl -n bito-license annotate externalsecret license-server-license force-sync="$(date +%s)" --overwrite
+  ```
+
+- **Secrets you created:** write the Secret again with the key, as the [EKS deployment guide](docs/EKS_DEPLOYMENT_GUIDE.md#load-the-key) shows.
+
+The server reads the Secret only when it starts. Restart it **after** the Secret holds the key, then delete `~/key.txt`:
 
 ```bash
 kubectl -n bito-license rollout restart deployment/license-server
@@ -256,10 +268,11 @@ The URL is your ingress's address, `https://<YOUR_HOST>`. An install in the same
 
 | Product | How it connects |
 |---------|-----------------|
-| **Code Review Agent** | Set `licenseWorkspaceId` and `licenseServerUrl` (and `licenseServerCaFile` for a private CA) in the overlay's `config.env`, and the access key in the secret as `license-server-access-key`. See *Step 7: Configuration settings → License* in the [Code Review Agent guide](https://github.com/gitbito/CodeReviewAgent-Kustomize) |
+| **Code Review Agent** | Set `licenseWorkspaceId` and `licenseServerUrl` in the overlay's `config.env`, and the access key in the secret as `license-server-access-key`. See [License](https://github.com/gitbito/CodeReviewAgent-Kustomize/blob/main/docs/EKS_DEPLOYMENT_GUIDE.md#license) and [Step 3: Provide secrets](https://github.com/gitbito/CodeReviewAgent-Kustomize/blob/main/docs/EKS_DEPLOYMENT_GUIDE.md#step-3-provide-secrets) in the Code Review Agent guide |
 | **AI Architect** (1.10.22 and later) | Installer installs: set `connectivity: offline`, `license_server_url` and `bito_workspace_id` in `install.yaml`, then run `bitoarch license refresh`. Kustomize installs: set `BITO_CONNECTIVITY=offline`, `BITO_LICENSE_SERVER_URL` and `BITO_WORKSPACE_ID` in the overlay's `bitoarch-env-all`, with `bito-api-key` in the secret. See the [AI Architect Kustomize guide](https://github.com/gitbito/ai-architect/blob/main/docs/KUSTOMIZE_EKS_DEPLOYMENT.md) |
 
-> **Note:** Code Review Agent and AI Architect that share a license server must use the same workspace ID as the server's `LICENSE_SERVER_WORKSPACE_ID`. Over `http://` the access key travels unencrypted, so keep that path inside your network. AI Architect cannot trust a private CA; Code Review Agent can, through `licenseServerCaFile`.
+> [!NOTE]
+> Code Review Agent and AI Architect that share a license server must use the same workspace ID as the server's `LICENSE_SERVER_WORKSPACE_ID`. Over `http://` the access key travels unencrypted, so keep that path inside your network. Over `https://`, the server's certificate must come from a publicly trusted CA: neither product supports a private CA.
 
 The [EKS deployment guide](docs/EKS_DEPLOYMENT_GUIDE.md#point-ai-architect-at-the-server) has the full steps for each product, including how to fetch a renewed key.
 
@@ -337,12 +350,12 @@ The [EKS deployment guide](docs/EKS_DEPLOYMENT_GUIDE.md) has the validator check
 | Limitation | What to do |
 |------------|------------|
 | The package creates no Ingress. The `nginx`, `nginx-tls`, `ingress` and `byo-ingress-*` components ship but are not supported | Route through your own ingress controller or load balancer |
-| Internet-facing exposure is not supported. AI Architect cannot trust a certificate from a private CA on your ingress | Expose the server inside your network |
+| Internet-facing exposure is not supported, and neither Code Review Agent nor AI Architect can trust a certificate from a private CA on your ingress | Expose the server inside your network, with a certificate from a public CA |
 | No Argo CD or Flux examples | Apply with `scripts/kustomize-apply.sh`, or follow the stage order by hand |
 | The NetworkPolicy does nothing without NetworkPolicy enforcement | Turn on the VPC CNI's network policy agent, or use a CNI that enforces it |
 | The bundled MySQL reads its passwords only on its first start | Do not rotate them in the Secret; keep them with the backups |
 | No scripted backup or restore on Kubernetes | Use the commands in the guide's [Back up and restore](docs/EKS_DEPLOYMENT_GUIDE.md#back-up-and-restore) |
-| The validator does not detect the guide's placeholders | Run the placeholder search in [Step 5](#step-5--validate-the-overlay) and read the warnings |
+| The validator does not detect the guide's placeholders | Run the placeholder search in [Step 5](#step-5-validate-the-overlay) and read the warnings |
 
 * * *
 
@@ -350,9 +363,7 @@ The [EKS deployment guide](docs/EKS_DEPLOYMENT_GUIDE.md) has the validator check
 
 ## 9. Support & contact
 
-Should you require assistance or have any inquiries, our support team is readily available to assist you.
-
-Feel free to reach out to us via email at: **[support@bito.ai](mailto:support@bito.ai)**
+For help, email us at **[support@bito.ai](mailto:support@bito.ai)**.
 
 <!-- MARKDOWN LINKS & IMAGES -->
 <!-- https://www.markdownguide.org/basic-syntax/#reference-style-links -->
