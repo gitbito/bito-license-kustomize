@@ -70,11 +70,11 @@ What a license covers comes from your contract: Code Review Agent, AI Architect,
 
 | Your setup | What to install |
 |------------|-----------------|
-| Code Review Agent and AI Architect in the **same cluster** | One license server. Both products point to it and use the same Bito workspace number |
+| Code Review Agent and AI Architect in the **same cluster** | One license server. Both products point to it and use the same Bito workspace ID |
 | Code Review Agent and AI Architect in **different clusters** | One license server per cluster, each with its own license |
 | One product only | One license server in that cluster |
 
-Online and offline activation are both supported: the activation code contains no secrets, and you exchange it with Bito for a license key.
+Activation needs no connection from the server to Bito: the server prints an activation code, which contains no secrets, and you exchange it with Bito for a license key.
 
 * * *
 
@@ -92,9 +92,9 @@ Before you start, make sure your environment meets the following requirements. T
 | `yq` v4 (Mike Farah) | The validator. Other programs named `yq` are refused |
 | `bash` | `scripts/kustomize-apply.sh` and `kustomize/validate/validate.sh` |
 | `openssl` | The bundled MySQL's passwords |
-| Docker | Hashing your Bito access key with the server's image |
+| Docker (optional) | Hashing your Bito access key with the server's image. `sha256sum` or `shasum` also works |
 | AWS CLI | The IAM role and the Secrets Manager secret |
-| `curl`, `gpg`, `tar` | Downloading, verifying and unpacking the package |
+| `curl`, `tar` | Downloading and unpacking the package |
 
 ### **Cluster**
 
@@ -103,9 +103,10 @@ Before you start, make sure your environment meets the following requirements. T
 | Every install | The namespace (the package has no Namespace object) |
 | Every install | NetworkPolicy enforcement (the VPC CNI's network policy agent, or a CNI such as Calico) |
 | Every install | Your ingress controller or load balancer, with a host name and a TLS certificate |
-| Secrets in AWS Secrets Manager | External Secrets Operator 0.16.0 or later, and an IAM role (IRSA or EKS Pod Identity) |
+| Secrets in AWS Secrets Manager | External Secrets Operator 0.16.0 or later, installed by you, and an IAM role (IRSA or EKS Pod Identity) |
+| Secrets Manager with IRSA, on a private cluster | Interface VPC endpoints for Secrets Manager (`com.amazonaws.<REGION>.secretsmanager`) and STS (`com.amazonaws.<REGION>.sts`) |
 | Bundled MySQL | A ReadWriteOnce block storage class (gp3 with the `storage-eks` component). Never NFS |
-| Your own MySQL | MySQL 8.0 or 8.4 (Amazon RDS or Aurora MySQL 3) |
+| Your own MySQL | MySQL 8.0 or 8.4 (Amazon RDS or Aurora MySQL 3), already running, with the database and accounts of `kustomize/docs/database-grants.sql` |
 
 > **Notes**
 > - **Resources:** the server requests 50m CPU and 64Mi memory (256Mi limit). The bundled MySQL requests 100m CPU and 512Mi (1Gi limit).
@@ -120,7 +121,10 @@ Before you start, make sure your environment meets the following requirements. T
 
 ### **Bito workspace and access key**
 
-You need your **Bito workspace number** and the **Bito access key** your installs will use. The server stores only the SHA-256 hash of the access key.
+| You need | Where to get it |
+|----------|-----------------|
+| A Bito workspace and its **workspace ID** | Sign in to `alpha.bito.ai` and open [Advanced settings](https://alpha.bito.ai/home/advance-settings) |
+| A Bito **access (API) key** for that workspace | Generate it at [alpha.bito.ai/home/advanced](https://alpha.bito.ai/home/advanced). Your installs send it with every request; the server keeps only its SHA-256 hash |
 
 * * *
 
@@ -136,21 +140,11 @@ Pick the file for your nodes' architecture (`kubectl get nodes -L kubernetes.io/
 
 ```bash
 curl -fLO https://github.com/gitbito/bito-license-kustomize/releases/download/<VERSION>/bito-license-server-<VERSION>-<ARCH>.tar.gz
-curl -fLO https://github.com/gitbito/bito-license-kustomize/releases/download/<VERSION>/bito-license-server-<VERSION>-<ARCH>.tar.gz.asc
 ```
 
-### Step 2- Verify the signature
+Bito tells you the version.
 
-The package is signed with Bito's release signing key, the same key that signs AI Architect packages. Never take the key from the package you are checking.
-
-```bash
-gpg --import bitoco-publisher.asc
-gpg --verify bito-license-server-<VERSION>-<ARCH>.tar.gz.asc bito-license-server-<VERSION>-<ARCH>.tar.gz
-```
-
-Trust the package only if gpg reports a good signature from **Bito Plugin Publisher &lt;publisher@bito.ai&gt;**, fingerprint `1478 CCC1 7DA7 E2DD 21D4 8460 BEAD 6A88 1F86 63A1`. A warning that the key is not certified with a trusted signature is normal.
-
-### Step 3- Unpack next to your overlay
+### Step 2- Unpack next to your overlay
 
 Keep the package unchanged in your Git repository. An upgrade then adds one folder and changes one path.
 
@@ -166,7 +160,7 @@ deploy/
         └── kustomization.yaml               # your overlay
 ```
 
-### Step 4- Create your overlay
+### Step 3- Create your overlay
 
 Copy an example overlay: `bundled-db` for the bundled MySQL, or `external-db` for your own MySQL.
 
@@ -175,7 +169,7 @@ mkdir -p deploy/overlays/prod
 cp deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/examples/overlays/bundled-db/kustomization.yaml deploy/overlays/prod/
 ```
 
-Change every `../../../` prefix in the copy to `../../bito-license-server-<VERSION>-<ARCH>/kustomize/`, then set your workspace number:
+Change every `../../../` prefix in the copy to `../../bito-license-server-<VERSION>-<ARCH>/kustomize/`, then set your workspace ID:
 
 ```yaml
 configMapGenerator:
@@ -186,7 +180,7 @@ configMapGenerator:
       - LICENSE_SERVER_WORKSPACE_ID=<WORKSPACE_ID>
 ```
 
-### Step 5- Provide the Secrets
+### Step 4- Provide the Secrets
 
 The server reads two Secrets, `license-server-db` and `license-server-license`, either from AWS Secrets Manager through the External Secrets Operator, or created by you. Hash the Bito access key first:
 
@@ -194,7 +188,13 @@ The server reads two Secrets, `license-server-db` and `license-server-license`, 
 docker run --rm -it docker.io/bitoai/license-server:<VERSION> hash-key
 ```
 
-### Step 6- Validate the overlay
+Without Docker, use `sha256sum` (on macOS, `shasum -a 256`). Paste the key without a `Bearer ` prefix and press Enter:
+
+```bash
+read -rs KEY && printf '%s' "$KEY" | sha256sum | cut -d' ' -f1; unset KEY
+```
+
+### Step 5- Validate the overlay
 
 ```bash
 kubectl kustomize deploy/overlays/prod | grep -nE '<[A-Z_]+>|CHANGE_ME'
@@ -203,7 +203,7 @@ bash deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/validate/validate.sh 
   --overlay deploy/overlays/prod
 ```
 
-### Step 7- Deploy
+### Step 6- Deploy
 
 ```bash
 kubectl create namespace bito-license
@@ -212,7 +212,7 @@ deploy/bito-license-server-<VERSION>-<ARCH>/scripts/kustomize-apply.sh deploy/ov
 
 The script applies five stages in order: `infra → pre → db → app → post`.
 
-### Step 8- Verify the deployment
+### Step 7- Verify the deployment
 
 ```bash
 kubectl -n bito-license get jobs -l app.kubernetes.io/version=<VERSION>
@@ -222,19 +222,25 @@ kubectl -n bito-license exec deploy/license-server -- license-server status
 
 Until you load a key, `status` reports `no key loaded`. That is expected.
 
-### Step 9- Activate the license
+### Step 8- Activate the license
 
 ```bash
 kubectl -n bito-license exec deploy/license-server -- license-server request
 ```
 
-Send the activation code (the line starting with `BITOACT1.`) to Bito. Save the license key Bito returns as `key.txt`, check it, then load it into Secret `license-server-license`, key `license-key`:
+Send the activation code (the line starting with `BITOACT1.`) to your Bito contact or to [support@bito.ai](mailto:support@bito.ai). Save the license key Bito returns as `key.txt`, check it, then load it into Secret `license-server-license`, key `license-key`:
 
 ```bash
 kubectl -n bito-license exec -i deploy/license-server -- license-server validate - < key.txt
 ```
 
 The check lists the products the key covers, for example `ai-architect, code-review-agent`.
+
+The server reads the Secret only when it starts. Once the Secret holds the key, restart the server:
+
+```bash
+kubectl -n bito-license rollout restart deployment/license-server
+```
 
 For the full steps of each stage, see the [EKS deployment guide](docs/EKS_DEPLOYMENT_GUIDE.md).
 
@@ -244,14 +250,18 @@ For the full steps of each stage, see the [EKS deployment guide](docs/EKS_DEPLOY
 
 ## 4. Connecting Code Review Agent and AI Architect
 
-Each install that uses this server needs the server's URL (`https://<YOUR_HOST>`) and a Bito access key whose hash is in `access-key-hashes`. Every install uses one slot of the license's install limit.
+Each install that uses this server needs the server's URL, your workspace ID, and a Bito access key whose hash is in `access-key-hashes`. Every install uses one slot of the license's install limit.
+
+The URL is your ingress's address, `https://<YOUR_HOST>`. An install in the same cluster can use `http://license-server.bito-license.svc.cluster.local:8405` instead.
 
 | Product | How it connects |
 |---------|-----------------|
-| **Code Review Agent** | Set `licenseWorkspaceId` and `licenseServerUrl` in the overlay's `config.env`, and the access key in the secret. See the [Code Review Agent guide](https://github.com/gitbito/CodeReviewAgent-Kustomize) |
-| **AI Architect** (Kustomize, 1.10.22 and later) | Set `BITO_CONNECTIVITY=offline`, `BITO_LICENSE_SERVER_URL` and `BITO_WORKSPACE_ID` in the overlay's `bitoarch-env-all`, with `bito-api-key` in the secret. See the [AI Architect Kustomize guide](https://github.com/gitbito/ai-architect/blob/main/docs/KUSTOMIZE_EKS_DEPLOYMENT.md) |
+| **Code Review Agent** | Set `licenseWorkspaceId` and `licenseServerUrl` (and `licenseServerCaFile` for a private CA) in the overlay's `config.env`, and the access key in the secret as `license-server-access-key`. See *Step 7: Configuration settings → License* in the [Code Review Agent guide](https://github.com/gitbito/CodeReviewAgent-Kustomize) |
+| **AI Architect** (1.10.22 and later) | Installer installs: set `connectivity: offline`, `license_server_url` and `bito_workspace_id` in `install.yaml`, then run `bitoarch license refresh`. Kustomize installs: set `BITO_CONNECTIVITY=offline`, `BITO_LICENSE_SERVER_URL` and `BITO_WORKSPACE_ID` in the overlay's `bitoarch-env-all`, with `bito-api-key` in the secret. See the [AI Architect Kustomize guide](https://github.com/gitbito/ai-architect/blob/main/docs/KUSTOMIZE_EKS_DEPLOYMENT.md) |
 
-> **Note:** Code Review Agent and AI Architect that share a license server must use the same Bito workspace number as the server's `LICENSE_SERVER_WORKSPACE_ID`.
+> **Note:** Code Review Agent and AI Architect that share a license server must use the same workspace ID as the server's `LICENSE_SERVER_WORKSPACE_ID`. Over `http://` the access key travels unencrypted, so keep that path inside your network. AI Architect cannot trust a private CA; Code Review Agent can, through `licenseServerCaFile`.
+
+The [EKS deployment guide](docs/EKS_DEPLOYMENT_GUIDE.md#point-ai-architect-at-the-server) has the full steps for each product, including how to fetch a renewed key.
 
 To free the slot of an install that is gone:
 
@@ -287,7 +297,7 @@ images:
 ## 6. Upgrading the license server
 
 1. Back up the database, and the Secrets if you created them.
-2. Download, verify and unpack the new package next to the old one ([Steps 1–3](#3-installation-instructions)).
+2. Download and unpack the new package next to the old one ([Steps 1–2](#3-installation-instructions)).
 3. Change every `bito-license-server-<OLD_VERSION>-<ARCH>` path in your overlay to the new folder.
 4. Validate, then run the new package's script:
 
@@ -327,9 +337,12 @@ The [EKS deployment guide](docs/EKS_DEPLOYMENT_GUIDE.md) has the validator check
 | Limitation | What to do |
 |------------|------------|
 | The package creates no Ingress. The `nginx`, `nginx-tls`, `ingress` and `byo-ingress-*` components ship but are not supported | Route through your own ingress controller or load balancer |
+| Internet-facing exposure is not supported. AI Architect cannot trust a certificate from a private CA on your ingress | Expose the server inside your network |
 | No Argo CD or Flux examples | Apply with `scripts/kustomize-apply.sh`, or follow the stage order by hand |
 | The NetworkPolicy does nothing without NetworkPolicy enforcement | Turn on the VPC CNI's network policy agent, or use a CNI that enforces it |
 | The bundled MySQL reads its passwords only on its first start | Do not rotate them in the Secret; keep them with the backups |
+| No scripted backup or restore on Kubernetes | Use the commands in the guide's [Back up and restore](docs/EKS_DEPLOYMENT_GUIDE.md#back-up-and-restore) |
+| The validator does not detect the guide's placeholders | Run the placeholder search in [Step 5](#step-5--validate-the-overlay) and read the warnings |
 
 * * *
 
