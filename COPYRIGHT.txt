@@ -1,0 +1,53 @@
+COPYRIGHT AND THIRD-PARTY NOTICES
+Bito License Server (Kustomize)
+
+Copyright (c) 2026 Bito Inc. All rights reserved.
+
+================================================================================
+
+BITO SOFTWARE
+
+The Kustomize package, its Helm chart, its scripts and validator, the Bito
+container image docker.io/bitoai/license-server, and the documentation in this
+repository are the property of Bito Inc. They are licensed under the terms in
+LICENSE.md.
+
+================================================================================
+
+TRADEMARKS
+
+"Bito", the Bito logo and other Bito marks are trademarks of Bito Inc. This
+license grants no right to use them. Other names in this repository are the
+trademarks of their owners.
+
+================================================================================
+
+THIRD-PARTY SOFTWARE
+
+The package deploys the container image below when you choose the bundled
+database. It is pulled from its publisher's registry, or from a copy in your
+own registry, and stays under its own license. Bito does not change this image.
+The exact tag for each release is in the package's kustomize/contract.yaml.
+
+  Component                     Used for                       License
+  ----------------------------  -----------------------------  ----------------
+  MySQL Community Server 8.4    Bundled database, and the      GPL-2.0, with the
+  (docker.io/library/mysql)     preflight Job                  Universal FOSS
+                                                               Exception
+
+Source code and license text:
+
+  MySQL      https://github.com/mysql/mysql-server
+
+The Bito license-server image also contains open-source libraries under their
+own licenses. To get the list for a release, email support@bito.ai.
+
+================================================================================
+
+CONTACT
+
+Bito Inc.
+support@bito.ai
+https://bito.ai
+
+Last updated: 2026-12-01
