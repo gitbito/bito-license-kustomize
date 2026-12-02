@@ -2,7 +2,7 @@
 
 ## Overview
 
-Install the Bito license server on Amazon EKS from its Kustomize package. You describe your environment in a Kustomize overlay, validate it on your workstation, apply it to the cluster in stages, then load your license. This guide covers release 1.0.1.
+Install the Bito license server on Amazon EKS from its Kustomize package. You describe your environment in a Kustomize overlay, validate it on your workstation, apply it to the cluster in stages, then load your license. This guide covers release 1.0.0.
 
 The license server hands your Bito license to your AI Architect and Code Review Agent installs and counts them against the license's install limit. Your installs call it over HTTPS; it never calls Bito, and it makes no AWS calls.
 
@@ -92,10 +92,9 @@ Replace every placeholder, angle brackets included. The namespace in every examp
 
 | Placeholder | Meaning |
 |----|----|
-| `<VERSION>` | The package version, for example `1.0.1` |
-| `<release>` | The version with dashes, for example `1-0-1`, as used in Job names |
+| `<VERSION>` | The package version, for example `1.0.0` |
+| `<release>` | The version with dashes, for example `1-0-0`, as used in Job names |
 | `<OLD_VERSION>` | The installed version, during an upgrade |
-| `<ARCH>` | `amd64` or `arm64` |
 | `<WORKSPACE_ID>` | Your Bito workspace number |
 | `<ACCOUNT_ID>` | Your AWS account ID |
 | `<REGION>` | The AWS Region of the cluster and the secret |
@@ -180,18 +179,14 @@ If your policy labels namespaces for Pod Security, the level depends on the data
 
 ## Download the package
 
-Bito publishes one package per release and node architecture on the [GitHub releases page](https://github.com/gitbito/bito-license-kustomize/releases).
+Bito publishes one package per release on the [GitHub releases page](https://github.com/gitbito/bito-license-kustomize/releases).
 
 ### Download
 
-Bito tells you the version. Pick the file for your nodes' architecture; the `amd64` and `arm64` files of a release are identical apart from the name, and the images are multi-architecture.
+Bito tells you the version. One package serves both `amd64` and `arm64` nodes: its images are multi-architecture.
 
 ```bash
-kubectl get nodes -L kubernetes.io/arch
-```
-
-```bash
-curl -fLO https://github.com/gitbito/bito-license-kustomize/releases/download/<VERSION>/bito-license-server-<VERSION>-<ARCH>.tar.gz
+curl -fLO https://github.com/gitbito/bito-license-kustomize/releases/download/<VERSION>/bito-license-server-<VERSION>.tar.gz
 ```
 
 ### Unpack next to your overlay
@@ -199,13 +194,13 @@ curl -fLO https://github.com/gitbito/bito-license-kustomize/releases/download/<V
 Keep the package unchanged in your Git repository, next to your overlay. An upgrade then adds one folder and changes one path.
 
 ```bash
-mkdir -p deploy && tar -xzf bito-license-server-<VERSION>-<ARCH>.tar.gz -C deploy
-rm bito-license-server-<VERSION>-<ARCH>.tar.gz
+mkdir -p deploy && tar -xzf bito-license-server-<VERSION>.tar.gz -C deploy
+rm bito-license-server-<VERSION>.tar.gz
 ```
 
 ```
 deploy/
-├── bito-license-server-<VERSION>-<ARCH>/   # the package, never edited
+├── bito-license-server-<VERSION>/          # the package, never edited
 └── overlays/
     └── prod/
         └── kustomization.yaml               # your overlay (next step)
@@ -228,7 +223,7 @@ deploy/
 | `helm/license-server/` | The Helm chart the package is rendered from; not used by this guide |
 | `VERSION` | The release |
 
-Every object carries the labels `license-server.bito.ai/stage` (`infra`, `pre`, `db`, `app`, `post`) and `app.kubernetes.io/version`. Job names end in the release, for example `license-server-migrate-1-0-1`.
+Every object carries the labels `license-server.bito.ai/stage` (`infra`, `pre`, `db`, `app`, `post`) and `app.kubernetes.io/version`. Job names end in the release, for example `license-server-migrate-1-0-0`.
 
 </details>
 
@@ -242,12 +237,12 @@ Start from `bundled-db` for the bundled MySQL, or from `external-db` for your ow
 
 ```bash
 mkdir -p deploy/overlays/prod
-cp deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/examples/overlays/bundled-db/kustomization.yaml deploy/overlays/prod/
+cp deploy/bito-license-server-<VERSION>/kustomize/examples/overlays/bundled-db/kustomization.yaml deploy/overlays/prod/
 ```
 
 Then edit the copy:
 
-1.  Change every `../../../` prefix to `../../bito-license-server-<VERSION>-<ARCH>/kustomize/`. The examples build from inside the package; your copy builds from `deploy/overlays/prod`.
+1.  Change every `../../../` prefix to `../../bito-license-server-<VERSION>/kustomize/`. The examples build from inside the package; your copy builds from `deploy/overlays/prod`.
 2.  Keep `namespace: bito-license`, or set your namespace.
 3.  Do not set `namePrefix` or `nameSuffix`. The Secrets, Jobs and checks use the package's names.
 
@@ -279,16 +274,16 @@ Keep this order and remove the lines you do not use.
 
 ```yaml
 resources:
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/base
+  - ../../bito-license-server-<VERSION>/kustomize/base
 
 components:
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/bundled-mysql     # bundled database only; before storage-eks
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/migrate-job
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-db       # your MySQL with TLS only; after migrate-job
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-secrets
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/preflight
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/reloader
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/storage-eks       # bundled database only
+  - ../../bito-license-server-<VERSION>/kustomize/components/bundled-mysql     # bundled database only; before storage-eks
+  - ../../bito-license-server-<VERSION>/kustomize/components/migrate-job
+  - ../../bito-license-server-<VERSION>/kustomize/components/external-db       # your MySQL with TLS only; after migrate-job
+  - ../../bito-license-server-<VERSION>/kustomize/components/external-secrets
+  - ../../bito-license-server-<VERSION>/kustomize/components/preflight
+  - ../../bito-license-server-<VERSION>/kustomize/components/reloader
+  - ../../bito-license-server-<VERSION>/kustomize/components/storage-eks       # bundled database only
 ```
 
 > [!NOTE]
@@ -428,7 +423,7 @@ Only the operator needs a role. The license server's pods mount no ServiceAccoun
 
 ```yaml
 components:
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-secrets
+  - ../../bito-license-server-<VERSION>/kustomize/components/external-secrets
 
 patches:
   # The IAM role the operator assumes to read the secret
@@ -550,7 +545,7 @@ Create the secret as in the IRSA section, and associate an IAM role that may rea
 
 ```yaml
 components:
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-secrets
+  - ../../bito-license-server-<VERSION>/kustomize/components/external-secrets
 
 patches:
   # The operator signs in with its own credentials
@@ -709,8 +704,8 @@ Component `bundled-mysql` runs MySQL 8.4 in the namespace as `license-server-mys
 
 ```yaml
 components:
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/bundled-mysql   # before storage-eks
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/migrate-job
+  - ../../bito-license-server-<VERSION>/kustomize/components/bundled-mysql   # before storage-eks
+  - ../../bito-license-server-<VERSION>/kustomize/components/migrate-job
 ```
 
 In `license-server-db`: `mysql-host` is `license-server-mysql`, `mysql-port` is `3306`, and `mysql-root-password` is set. With AWS Secrets Manager, add the `mysql-root-password` patch ([Provide secrets](#provide-secrets)). The migrate Job signs in as `mysql-user`, which owns its database.
@@ -743,8 +738,8 @@ curl -fsSL -o deploy/overlays/prod/db-ca.pem https://truststore.pki.rds.amazonaw
 
 ```yaml
 components:
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/migrate-job
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-db   # after migrate-job
+  - ../../bito-license-server-<VERSION>/kustomize/components/migrate-job
+  - ../../bito-license-server-<VERSION>/kustomize/components/external-db   # after migrate-job
 
 configMapGenerator:
   # Your CA bundle; keep the stage label and no name hash
@@ -805,7 +800,7 @@ It prints `2`: `DB_CA_FILE` is set on the server and on the migrate Job.
 `kustomize/docs/database-grants.sql` creates the database `license_server`, the application account (`SELECT`, `INSERT`, `UPDATE`, `DELETE`) and the migration account (the same, plus `CREATE`, `ALTER`, `INDEX`). Copy it outside Git, replace each `<placeholder>` as its comments say, run it once as an administrator, and delete the copy (it holds passwords):
 
 ```bash
-cp deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/docs/database-grants.sql my-grants.sql
+cp deploy/bito-license-server-<VERSION>/kustomize/docs/database-grants.sql my-grants.sql
 mysql -h <DB_HOST> -u admin -p < my-grants.sql
 rm my-grants.sql
 ```
@@ -849,7 +844,7 @@ No database component. The server connects to your MySQL as `license-server-db` 
 
 ```yaml
 components:
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/migrate-job
+  - ../../bito-license-server-<VERSION>/kustomize/components/migrate-job
 ```
 
 In `license-server-db`, set your host, port, database, account and password. `mysql-tls` may be `false`, `skip-verify` or `preferred`; with AWS Secrets Manager, map it and the migration account as the TLS section shows.
@@ -897,7 +892,7 @@ Component `storage-eks` sets `storageClassName: gp3` and `ReadWriteOnce` on the 
 
 ```yaml
 components:
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/storage-eks   # after bundled-mysql
+  - ../../bito-license-server-<VERSION>/kustomize/components/storage-eks   # after bundled-mysql
 ```
 
 List `storage-eks` after `bundled-mysql`; listed before, the claim keeps no class and the cluster's default is used.
@@ -1058,7 +1053,7 @@ With a certificate ARN the ALB listens on HTTPS 443. Once the controller has cre
 
 ```yaml
 resources:
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/base
+  - ../../bito-license-server-<VERSION>/kustomize/base
   - ingress-license-server.yaml
 ```
 
@@ -1223,7 +1218,7 @@ No output means no placeholder is left.
 It needs `bash`, `yq` 4.47.2 or later and `kubectl`, and contacts no cluster, so it also runs in the pipeline that checks your pull requests:
 
 ```bash
-bash deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/validate/validate.sh --contract deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/contract.yaml --overlay deploy/overlays/prod
+bash deploy/bito-license-server-<VERSION>/kustomize/validate/validate.sh --contract deploy/bito-license-server-<VERSION>/kustomize/contract.yaml --overlay deploy/overlays/prod
 ```
 
 ```
@@ -1287,20 +1282,20 @@ Without `external-secrets`, create the two Secrets now ([Provide secrets](#provi
 Run the script with your overlay and namespace:
 
 ```bash
-deploy/bito-license-server-<VERSION>-<ARCH>/scripts/kustomize-apply.sh deploy/overlays/prod bito-license
+deploy/bito-license-server-<VERSION>/scripts/kustomize-apply.sh deploy/overlays/prod bito-license
 ```
 
 Before it applies anything, it refuses an overlay that still holds `CHANGE_ME`, a namespace that does not exist or differs from the overlay's `namespace:`, a Secret in the overlay, a Secret that is missing or made both ways, and ExternalSecrets without the operator's CRDs. Then it applies the stages, one line per stage your overlay has:
 
 ```
-Installing license server 1.0.1 into namespace bito-license
+Installing license server 1.0.0 into namespace bito-license
 ✓ Stage infra applied
 ✓ Stage pre applied (preflight passed)
 ✓ Stage db applied (migrate Job complete)
 ✓ Stage app applied (license-server is ready)
 ✓ Stage post applied (post-check passed)
 
-✓ License server 1.0.1 is installed in namespace bito-license.
+✓ License server 1.0.0 is installed in namespace bito-license.
 ℹ Next: kubectl -n bito-license exec deploy/license-server -- license-server request
 ```
 
@@ -1317,7 +1312,7 @@ Installing license server 1.0.1 into namespace bito-license
 | `post` | The post-check Job (with `preflight`) | The Job completes |
 | (all) | The whole overlay once more, including objects of yours without a stage label |  |
 
-Each wait lasts up to 600 seconds; set `TIMEOUT` (in seconds) to change that. Every `kubectl` command and its output go to a log file, `LOG_FILE` when you set it, otherwise `/tmp/license-server-apply-<UTC time>.log` (under `TMPDIR` when set), mode 600. The waits look only at Jobs of this release.
+Each wait lasts up to 600 seconds; set `TIMEOUT` to change that, with a unit (`90s`, `20m`, `1h`) or as a number of seconds (`900`), at most 6 digits. Every `kubectl` command and its output go to a log file, `LOG_FILE` when you set it, otherwise `/tmp/license-server-apply-<UTC time>.log` (under `TMPDIR` when set), mode 600. The waits look only at Jobs of this release.
 
 </details>
 
@@ -1328,10 +1323,10 @@ Each wait lasts up to 600 seconds; set `TIMEOUT` (in seconds) to change that. Ev
 A refusal before any apply ends with `Nothing was applied.` A stage that fails prints what failed, the commands to inspect and to try again, and the log. Earlier stages stay applied. For example:
 
 ```
-✗ Stage db did not finish: Job license-server-migrate-1-0-1 failed.
+✗ Stage db did not finish: Job license-server-migrate-1-0-0 failed.
   <the last 20 lines of the Job's log>
-  Inspect:    kubectl -n bito-license logs job/license-server-migrate-1-0-1
-  Try again:  kubectl -n bito-license delete job license-server-migrate-1-0-1, then run this command again
+  Inspect:    kubectl -n bito-license logs job/license-server-migrate-1-0-0
+  Try again:  kubectl -n bito-license delete job license-server-migrate-1-0-0, then run this command again
   Log:        /tmp/license-server-apply-<UTC time>.log
 ```
 
@@ -1888,7 +1883,7 @@ Run it on the whole overlay you deploy, not on a stage of it. Values of ConfigMa
 
 ## Complete overlay example
 
-A full overlay for EKS with the bundled MySQL on gp3, secrets from AWS Secrets Manager read with IRSA, the migrate Job, the checks, Reloader and an ingress-nginx controller. It builds and passes the validator of release 1.0.1.
+A full overlay for EKS with the bundled MySQL on gp3, secrets from AWS Secrets Manager read with IRSA, the migrate Job, the checks, Reloader and an ingress-nginx controller. It builds and passes the validator of release 1.0.0.
 
 *File:* `deploy/overlays/prod/kustomization.yaml`
 
@@ -1899,16 +1894,16 @@ kind: Kustomization
 namespace: bito-license
 
 resources:
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/base
+  - ../../bito-license-server-<VERSION>/kustomize/base
   - ingress-license-server.yaml
 
 components:
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/bundled-mysql
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/migrate-job
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-secrets
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/preflight
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/reloader
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/storage-eks
+  - ../../bito-license-server-<VERSION>/kustomize/components/bundled-mysql
+  - ../../bito-license-server-<VERSION>/kustomize/components/migrate-job
+  - ../../bito-license-server-<VERSION>/kustomize/components/external-secrets
+  - ../../bito-license-server-<VERSION>/kustomize/components/preflight
+  - ../../bito-license-server-<VERSION>/kustomize/components/reloader
+  - ../../bito-license-server-<VERSION>/kustomize/components/storage-eks
 
 configMapGenerator:
   - name: license-server-config
@@ -1960,7 +1955,7 @@ Remove `bundled-mysql`, `storage-eks` and the `mysql-root-password` patch, then 
 ```yaml
 components:
   # after migrate-job
-  - ../../bito-license-server-<VERSION>-<ARCH>/kustomize/components/external-db
+  - ../../bito-license-server-<VERSION>/kustomize/components/external-db
 
 configMapGenerator:
   # beside license-server-config
@@ -2035,16 +2030,16 @@ On a Kustomize AI Architect install, change `bito-api-key` in your secret store,
 
 1.  Back up the database, and the Secrets if you created them ([Back up and restore](#back-up-and-restore)). A rollback after a migration needs this backup.
 2.  Download and unpack the new package next to the old one ([Download the package](#download-the-package)).
-3.  Change every `bito-license-server-<OLD_VERSION>-<ARCH>` path in your overlay to the new folder. Compare the example overlay you started from, and carry any change into yours:
+3.  Change every `bito-license-server-<OLD_VERSION>` path in your overlay to the new folder. Compare the example overlay you started from, and carry any change into yours:
 
 ```bash
-diff -r deploy/bito-license-server-<OLD_VERSION>-<ARCH>/kustomize/examples/overlays/bundled-db deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/examples/overlays/bundled-db
+diff -r deploy/bito-license-server-<OLD_VERSION>/kustomize/examples/overlays/bundled-db deploy/bito-license-server-<VERSION>/kustomize/examples/overlays/bundled-db
 ```
 
 4.  [Validate](#validate-the-overlay) against the new contract, then run the new package's script. With `migrate-job`, the new release's Job migrates the schema, and the new server refuses to start until it has completed.
 
 ```bash
-deploy/bito-license-server-<VERSION>-<ARCH>/scripts/kustomize-apply.sh deploy/overlays/prod bito-license
+deploy/bito-license-server-<VERSION>/scripts/kustomize-apply.sh deploy/overlays/prod bito-license
 kubectl -n bito-license exec deploy/license-server -- license-server version
 ```
 
@@ -2196,7 +2191,7 @@ A failed Job stays failed: fix the cause, delete the Job, and run the script aga
 
 ```bash
 kubectl -n bito-license delete job license-server-preflight-<release>
-deploy/bito-license-server-<VERSION>-<ARCH>/scripts/kustomize-apply.sh deploy/overlays/prod bito-license
+deploy/bito-license-server-<VERSION>/scripts/kustomize-apply.sh deploy/overlays/prod bito-license
 ```
 
 ### Ingress and license

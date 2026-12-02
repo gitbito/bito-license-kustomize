@@ -137,10 +137,10 @@ Every command runs from the root of the Git repository that holds your overlay. 
 
 ### Step 1: Download the package
 
-Pick the file for your nodes' architecture (`kubectl get nodes -L kubernetes.io/arch`). The amd64 and arm64 files of a release are identical apart from the name.
+One package serves both amd64 and arm64 nodes: its images are multi-architecture.
 
 ```bash
-curl -fLO https://github.com/gitbito/bito-license-kustomize/releases/download/<VERSION>/bito-license-server-<VERSION>-<ARCH>.tar.gz
+curl -fLO https://github.com/gitbito/bito-license-kustomize/releases/download/<VERSION>/bito-license-server-<VERSION>.tar.gz
 ```
 
 Bito tells you the version.
@@ -150,13 +150,13 @@ Bito tells you the version.
 Keep the package unchanged in your Git repository. An upgrade then adds one folder and changes one path.
 
 ```bash
-mkdir -p deploy && tar -xzf bito-license-server-<VERSION>-<ARCH>.tar.gz -C deploy
-rm bito-license-server-<VERSION>-<ARCH>.tar.gz
+mkdir -p deploy && tar -xzf bito-license-server-<VERSION>.tar.gz -C deploy
+rm bito-license-server-<VERSION>.tar.gz
 ```
 
 ```
 deploy/
-├── bito-license-server-<VERSION>-<ARCH>/   # the package, never edited
+├── bito-license-server-<VERSION>/          # the package, never edited
 └── overlays/
     └── prod/
         └── kustomization.yaml               # your overlay
@@ -168,10 +168,10 @@ Copy an example overlay: `bundled-db` for the bundled MySQL, or `external-db` fo
 
 ```bash
 mkdir -p deploy/overlays/prod
-cp deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/examples/overlays/bundled-db/kustomization.yaml deploy/overlays/prod/
+cp deploy/bito-license-server-<VERSION>/kustomize/examples/overlays/bundled-db/kustomization.yaml deploy/overlays/prod/
 ```
 
-Change every `../../../` prefix in the copy to `../../bito-license-server-<VERSION>-<ARCH>/kustomize/`, then set your workspace ID:
+Change every `../../../` prefix in the copy to `../../bito-license-server-<VERSION>/kustomize/`, then set your workspace ID:
 
 ```yaml
 configMapGenerator:
@@ -200,8 +200,8 @@ read -rs KEY && printf '%s' "$KEY" | sha256sum | cut -d' ' -f1; unset KEY
 
 ```bash
 kubectl kustomize deploy/overlays/prod | grep -nE '<[A-Z_]+>|CHANGE_ME'
-bash deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/validate/validate.sh \
-  --contract deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/contract.yaml \
+bash deploy/bito-license-server-<VERSION>/kustomize/validate/validate.sh \
+  --contract deploy/bito-license-server-<VERSION>/kustomize/contract.yaml \
   --overlay deploy/overlays/prod
 ```
 
@@ -209,10 +209,10 @@ bash deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/validate/validate.sh 
 
 ```bash
 kubectl create namespace bito-license
-deploy/bito-license-server-<VERSION>-<ARCH>/scripts/kustomize-apply.sh deploy/overlays/prod bito-license
+deploy/bito-license-server-<VERSION>/scripts/kustomize-apply.sh deploy/overlays/prod bito-license
 ```
 
-The script applies five stages in order: `infra → pre → db → app → post`.
+The script applies five stages in order: `infra → pre → db → app → post`. Each wait lasts up to 600 seconds; set `TIMEOUT` to change that, with a unit (`90s`, `20m`, `1h`) or as a number of seconds.
 
 ### Step 7: Verify the deployment
 
@@ -311,11 +311,11 @@ images:
 
 1. Back up the database, and the Secrets if you created them.
 2. Download and unpack the new package next to the old one ([Steps 1–2](#3-installation-instructions)).
-3. Change every `bito-license-server-<OLD_VERSION>-<ARCH>` path in your overlay to the new folder.
+3. Change every `bito-license-server-<OLD_VERSION>` path in your overlay to the new folder.
 4. Validate, then run the new package's script:
 
 ```bash
-deploy/bito-license-server-<VERSION>-<ARCH>/scripts/kustomize-apply.sh deploy/overlays/prod bito-license
+deploy/bito-license-server-<VERSION>/scripts/kustomize-apply.sh deploy/overlays/prod bito-license
 kubectl -n bito-license exec deploy/license-server -- license-server version
 ```
 
