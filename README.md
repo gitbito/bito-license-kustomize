@@ -90,7 +90,7 @@ Before you start, make sure your environment meets the following requirements. T
 | Tool | Used for |
 |------|----------|
 | `kubectl` 1.27 or newer | Building and applying the overlay, and running `license-server` in the pod |
-| `yq` v4 (Mike Farah) | The validator. Other programs named `yq` are refused |
+| `yq` 4.47.2 or later (Mike Farah) | The validator. Other programs named `yq` are refused |
 | `bash` | `scripts/kustomize-apply.sh` and `kustomize/validate/validate.sh` |
 | `openssl` | The bundled MySQL's passwords |
 | Docker (optional) | Hashing your Bito access key with the server's image. `sha256sum` or `shasum` also works |
@@ -105,7 +105,6 @@ Before you start, make sure your environment meets the following requirements. T
 | Every install | NetworkPolicy enforcement (the VPC CNI's network policy agent, or a CNI such as Calico) |
 | Every install | Your ingress controller or load balancer, with a host name and a TLS certificate |
 | Secrets in AWS Secrets Manager | External Secrets Operator 0.16.0 or later, installed by you, and an IAM role (IRSA or EKS Pod Identity) |
-| Secrets Manager with IRSA, on a private cluster | Interface VPC endpoints for Secrets Manager (`com.amazonaws.<REGION>.secretsmanager`) and STS (`com.amazonaws.<REGION>.sts`) |
 | Bundled MySQL | A ReadWriteOnce block storage class (gp3 with the `storage-eks` component). Never NFS |
 | Your own MySQL | MySQL 8.0 or 8.4 (Amazon RDS or Aurora MySQL 3), already running, with the database and accounts of `kustomize/docs/database-grants.sql` |
 
@@ -118,6 +117,7 @@ Before you start, make sure your environment meets the following requirements. T
 
 - **Into the server:** only your ingress controller's pods, or your load balancer's subnets, on port 8405.
 - **From the server:** only to MySQL. It never calls Bito or AWS.
+- **From the External Secrets Operator:** HTTPS to AWS Secrets Manager, and to STS (IRSA) or EKS Auth (EKS Pod Identity).
 - **From your Code Review Agent and AI Architect installs:** HTTPS to the server's host name.
 
 ### **Bito workspace and access key**

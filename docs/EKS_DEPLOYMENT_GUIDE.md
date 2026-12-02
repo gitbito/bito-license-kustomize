@@ -137,7 +137,7 @@ Put these in place before the first apply. Each item comes from the component th
 | Tool | Used for |
 |----|----|
 | `kubectl` 1.27 or newer | Building and applying the overlay, and running `license-server` in the pod. The examples in this guide were built with kubectl 1.35. |
-| `yq` v4 (Mike Farah) | The validator. Other programs named `yq` are refused. Tested with v4.49. |
+| `yq` 4.47.2 or later (Mike Farah) | The validator. Other programs named `yq` are refused. Tested with v4.49. |
 | `bash` | `scripts/kustomize-apply.sh` and `kustomize/validate/validate.sh` |
 | `openssl` | The bundled MySQL's passwords |
 | Docker (optional) | Hashing your Bito access key with the server's image, before the server runs. `sha256sum` (or `shasum -a 256`) works too ([Hash your Bito access key](#hash-your-bito-access-key)) |
@@ -155,7 +155,6 @@ The package states no minimum Kubernetes version. It uses the namespace label `k
 | Every install | Your ingress controller or load balancer, with a host name and a TLS certificate | Your AI Architect installs cannot reach the server. |
 | `external-secrets` | The External Secrets Operator **0.16.0 or later**, already installed in the cluster by you. It is a cluster prerequisite, not an AWS add-on, and this package does not install it ([External Secrets Operator: Getting started](https://external-secrets.io/latest/introduction/getting-started/)). | The apply script refuses: the operator's CRDs are missing. |
 | `external-secrets` with IRSA | An IAM OIDC provider for the cluster | The SecretStore never becomes ready; neither Secret is created. |
-| `external-secrets` with IRSA, on a private cluster | Interface VPC endpoints for Secrets Manager (`com.amazonaws.<REGION>.secretsmanager`) and STS (`com.amazonaws.<REGION>.sts`) | The SecretStore never becomes ready; neither Secret is created. |
 | `external-secrets` with EKS Pod Identity | The EKS Pod Identity Agent add-on | The operator gets no role. |
 | `reloader` | Stakater Reloader, watching the namespace | A Secret change restarts nothing. |
 | `bundled-mysql` with `storage-eks` | The Amazon EBS CSI driver and a storage class `gp3` | MySQL's claim stays `Pending`. |
@@ -167,7 +166,7 @@ The package states no minimum Kubernetes version. It uses the namespace label `k
 
 - Into the server: only your ingress controller's pods, or your load balancer's subnets, on port 8405. The package's NetworkPolicy admits nothing else ([Connect your ingress](#connect-your-ingress)).
 - From the server: only to MySQL. It never calls Bito or AWS.
-- From the External Secrets Operator: HTTPS to AWS STS and Secrets Manager.
+- From the External Secrets Operator: HTTPS to AWS Secrets Manager, and to STS (IRSA) or EKS Auth (EKS Pod Identity).
 - From your AI Architect installs: HTTPS to `<YOUR_HOST>`.
 
 ### Pod Security
@@ -1221,7 +1220,7 @@ No output means no placeholder is left.
 
 ### Run the validator
 
-It needs `bash`, `yq` v4 and `kubectl`, and contacts no cluster, so it also runs in the pipeline that checks your pull requests:
+It needs `bash`, `yq` 4.47.2 or later and `kubectl`, and contacts no cluster, so it also runs in the pipeline that checks your pull requests:
 
 ```bash
 bash deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/validate/validate.sh --contract deploy/bito-license-server-<VERSION>-<ARCH>/kustomize/contract.yaml --overlay deploy/overlays/prod
